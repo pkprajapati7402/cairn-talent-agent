@@ -36,3 +36,46 @@ body {
   color: var(--cairn-text);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
+
+@keyframes cairn-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.cairn-bubble-enter {
+  animation: cairn-bubble-in 120ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cairn-bubble-enter {
+    animation: none;
+  }
+}
+
+.cairn-tail-right::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: -6px;
+  width: 8px;
+  height: 10px;
+  background: var(--cairn-outgoing);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+
+.cairn-tail-left::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -6px;
+  width: 8px;
+  height: 10px;
+  background: var(--cairn-incoming);
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}

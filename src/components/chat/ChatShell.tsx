@@ -1,0 +1,683 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button, Modal } from "@heroui/react";
+import { ChatBubble } from "./ChatBubble";
+import { MessageInfoModal } from "./MessageInfoModal";
+import type { ClientConversation, ClientMessage } from "./types";
+
+const STARTER_QUESTIONS = [
+  "What is the AI FDE Accelerator fee and weekly schedule?",
+  "Who founded Alumnx AI Labs and what is his background?",
+  "What are the FDE Talent Hunt prizes and deadline?",
+];
+
+function getDateChipLabel(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "Today";
+  const now = new Date();
+  const todayKey = now.toDateString();
+  const yest = new Date(now);
+  yest.setDate(now.getDate() - 1);
+  if (date.toDateString() === todayKey) return "Today";
+  if (date.toDateString() === yest.toDateString()) return "Yesterday";
+  return date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function formatShortTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+export function ChatShell() {
+  const [conversations, setConversations] = useState<ClientConversation[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ClientMessage[]>([]);
+  const [mobilePane, setMobilePane] = useState<"list" | "chat">("chat");
+
+  const [listLoading, setListLoading] = useState(true);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [isTyping, setIsTyping] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [sidebarSearch, setSidebarSearch] = useState("");
+  const [chatSearchOpen, setChatSearchOpen] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState("");
+  const [attachmentSheetOpen, setAttachmentSheetOpen] = useState(false);
+
+  const [errorState, setErrorState] = useState<{
+    message: string;
+    rateLimited?: boolean;
+  } | null>(null);
+  const [infoMessage, setInfoMessage] = useState<ClientMessage | null>(null);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deletingData, setDeletingData] = useState(false);
+  const [showScrollToLatest, setShowScrollToLatest] = useState(false);
+
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const tempSeqRef = useRef(0);
+
+  const scrollToBottom = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    setShowScrollToLatest(false);
+  }, []);
+
+  const refreshConversations = useCallback(async () => {
+    try {
+      const res = await fetch("/api/conversations", { cache: "no-store" });
+      if (!res.ok) throw new Error("Failed to load conversations");
+      const data = (await res.json()) as { conversations: ClientConversation[] };
+      setConversations(data.conversations);
+      if (data.conversations.length > 0) {
+        setActiveId((prev) => prev ?? data.conversations[0]!.id);
+      }
+    } catch (err) {
+      setErrorState({
+        message:
+          err instanceof Error
+            ? `${err.message}. Refresh to retry.`
+            : "Could not load conversation history.",
+      });
+    } finally {
+      setListLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/conversations", { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Failed to load conversations");
+        return (await res.json()) as { conversations: ClientConversation[] };
+      })
+      .then((data) => {
+        if (cancelled) return;
+        setConversations(data.conversations);
+        if (data.conversations.length > 0) {
+          setActiveId((prev) => prev ?? data.conversations[0]!.id);
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setErrorState({
+          message:
+            err instanceof Error
+              ? `${err.message}. Refresh to retry.`
+              : "Could not load conversation history.",
+        });
+      })
+      .finally(() => {
+        if (!cancelled) setListLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!activeId) return;
+    let cancelled = false;
+    fetch(`/api/conversations/${activeId}`, { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Failed to load messages");
+        return (await res.json()) as { messages: ClientMessage[] };
+      })
+      .then((data) => {
+        if (cancelled) return;
+        setMessages(data.messages);
+        setTimeout(scrollToBottom, 50);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setErrorState({
+          message:
+            err instanceof Error ? err.message : "Could not load messages.",
+        });
+      })
+      .finally(() => {
+        if (!cancelled) setMessagesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeId, scrollToBottom]);
+
+  const handleScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollToLatest(distanceFromBottom > 120);
+  };
+
+  const handleNewChat = () => {
+    setErrorState(null);
+    setActiveId(null);
+    setMessages([]);
+    setMessagesLoading(false);
+    setMobilePane("chat");
+  };
+
+  const sendMessageText = async (textToSend: string) => {
+    const trimmed = textToSend.trim();
+    if (!trimmed || isTyping) return;
+
+    setErrorState(null);
+    setAttachmentSheetOpen(false);
+    tempSeqRef.current += 1;
+    const tempId = `temp-${tempSeqRef.current}`;
+    const optimisticUser: ClientMessage = {
+      id: tempId,
+      conversationId: activeId ?? "pending",
+      role: "user",
+      content: trimmed,
+      status: "sending",
+      createdAt: new Date().toISOString(),
+    };
+
+    setMessages((prev) => [...prev, optimisticUser]);
+    setDraft("");
+    setIsTyping(true);
+    setMobilePane("chat");
+    setTimeout(scrollToBottom, 30);
+
+    try {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === tempId ? { ...m, status: "processing" } : m)),
+      );
+
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(activeId ? { conversationId: activeId } : {}),
+          message: trimmed,
+        }),
+      });
+
+      const payload = (await res.json()) as {
+        conversationId?: string;
+        userMessage?: ClientMessage;
+        assistantMessage?: ClientMessage;
+        error?: string;
+        retryAfterSec?: number;
+      };
+
+      if (res.status === 429) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === tempId ? { ...m, status: "error" } : m)),
+        );
+        setErrorState({
+          rateLimited: true,
+          message: `${payload.error ?? "Rate limit reached."} Wait ${payload.retryAfterSec ?? 30}s and send again.`,
+        });
+        return;
+      }
+
+      if (!res.ok || !payload.userMessage || !payload.assistantMessage) {
+        throw new Error(payload.error ?? "Unable to send message");
+      }
+
+      const convId = payload.conversationId!;
+      setActiveId(convId);
+      setMessages((prev) => [
+        ...prev.filter((m) => m.id !== tempId),
+        payload.userMessage!,
+        payload.assistantMessage!,
+      ]);
+      void refreshConversations();
+      setTimeout(scrollToBottom, 40);
+    } catch (err) {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === tempId ? { ...m, status: "error" } : m)),
+      );
+      setErrorState({
+        message:
+          err instanceof Error
+            ? `${err.message}. Check your connection and try again.`
+            : "Something went wrong sending that message.",
+      });
+    } finally {
+      setIsTyping(false);
+    }
+  };
+
+  const handleDeleteAllData = async () => {
+    setDeletingData(true);
+    try {
+      const res = await fetch("/api/session/delete", { method: "POST" });
+      if (!res.ok) throw new Error("Failed to clear session data");
+      setConversations([]);
+      setActiveId(null);
+      setMessages([]);
+      setDeleteDialogOpen(false);
+      setErrorState(null);
+    } catch (err) {
+      setErrorState({
+        message:
+          err instanceof Error ? err.message : "Could not delete session data.",
+      });
+    } finally {
+      setDeletingData(false);
+    }
+  };
+
+  const filteredConversations = useMemo(() => {
+    const q = sidebarSearch.trim().toLowerCase();
+    if (!q) return conversations;
+    return conversations.filter(
+      (c) =>
+        c.title.toLowerCase().includes(q) ||
+        (c.lastMessagePreview ?? "").toLowerCase().includes(q),
+    );
+  }, [conversations, sidebarSearch]);
+
+  const visibleMessages = useMemo(() => {
+    const q = chatSearchQuery.trim().toLowerCase();
+    if (!q) return messages;
+    return messages.filter((m) => m.content.toLowerCase().includes(q));
+  }, [messages, chatSearchQuery]);
+
+  const activeConversation = conversations.find((c) => c.id === activeId) ?? null;
+
+  return (
+    <div className="flex h-[100dvh] w-full overflow-hidden bg-[var(--cairn-canvas)] text-[var(--cairn-text)]">
+      {/* Left Sidebar: Chat list (30%, min 320px on desktop) */}
+      <aside
+        className={`${
+          mobilePane === "list" ? "flex" : "hidden"
+        } w-full flex-col border-r border-[var(--cairn-border)] bg-[var(--cairn-surface)] md:flex md:w-[30%] md:min-w-[320px] md:max-w-[420px]`}
+      >
+        <div className="flex h-14 items-center justify-between bg-[var(--cairn-header)] px-4 text-white">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--cairn-accent)] font-bold text-white">
+              C
+            </div>
+            <div>
+              <h1 className="text-sm font-semibold leading-tight">Cairn</h1>
+              <p className="text-[11px] opacity-80">Alumnx AI Assistant</p>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            onPress={handleNewChat}
+            className="bg-white/15 text-white hover:bg-white/25"
+          >
+            New chat
+          </Button>
+        </div>
+
+        <div className="border-b border-[var(--cairn-border)] p-2.5">
+          <label className="sr-only" htmlFor="sidebar-search">
+            Search conversations
+          </label>
+          <input
+            id="sidebar-search"
+            type="search"
+            value={sidebarSearch}
+            onChange={(e) => setSidebarSearch(e.target.value)}
+            placeholder="Search chats..."
+            className="w-full rounded-lg border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-3 py-1.5 text-sm outline-none focus:border-[var(--cairn-accent)] focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)]"
+          />
+        </div>
+
+        <div className="flex-1 overflow-y-auto">
+          {listLoading ? (
+            <div className="space-y-2 p-4 text-xs text-[var(--cairn-text-muted)]">
+              Loading saved chats...
+            </div>
+          ) : filteredConversations.length === 0 ? (
+            <div className="p-6 text-center text-xs text-[var(--cairn-text-muted)]">
+              {sidebarSearch
+                ? "No chats match your search."
+                : "No conversations yet. Send a question to start."}
+            </div>
+          ) : (
+            <ul className="divide-y divide-[var(--cairn-border)]">
+              {filteredConversations.map((conv) => {
+                const selected = conv.id === activeId;
+                return (
+                  <li key={conv.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveId(conv.id);
+                        setMobilePane("chat");
+                      }}
+                      className={`w-full px-4 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--cairn-accent)] ${
+                        selected
+                          ? "bg-[var(--cairn-accent)]/12"
+                          : "hover:bg-black/5 dark:hover:bg-white/5"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-medium">
+                          {conv.title}
+                        </span>
+                        <span className="shrink-0 text-[11px] text-[var(--cairn-text-muted)]">
+                          {formatShortTime(conv.updatedAt)}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-[var(--cairn-text-muted)]">
+                        {conv.lastMessagePreview ?? "Empty conversation"}
+                      </p>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between border-t border-[var(--cairn-border)] px-3 py-2.5 text-xs">
+          <span className="text-[var(--cairn-text-muted)]">
+            Grounded in Alumnx KB
+          </span>
+          <button
+            type="button"
+            onClick={() => setDeleteDialogOpen(true)}
+            className="rounded px-2 py-1 font-medium text-red-600 hover:bg-red-500/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+          >
+            Delete my data
+          </button>
+        </div>
+      </aside>
+
+      {/* Right Pane: Active conversation (70% on desktop, full on mobile) */}
+      <section
+        className={`${
+          mobilePane === "chat" ? "flex" : "hidden"
+        } relative flex-1 flex-col md:flex`}
+      >
+        <header className="flex h-14 shrink-0 items-center justify-between bg-[var(--cairn-header)] px-3 text-white sm:px-4">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setMobilePane("list")}
+              className="rounded-lg p-1.5 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white md:hidden"
+              aria-label="Back to chat list"
+            >
+              <svg className="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M12.5 4.5L7 10l5.5 5.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--cairn-accent)] font-bold">
+              A
+            </div>
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-semibold">
+                {activeConversation?.title ?? "Alumnx AI Labs Assistant"}
+              </h2>
+              <p className="text-[11px] opacity-85" aria-live="polite">
+                {isTyping ? "typing..." : "Answers grounded in Alumnx KB"}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setChatSearchOpen((v) => !v);
+                setChatSearchQuery("");
+              }}
+              aria-label="Search in conversation"
+              className="rounded-lg p-2 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="9" cy="9" r="6" />
+                <path d="M14 14l4 4" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        {chatSearchOpen && (
+          <div className="flex items-center gap-2 border-b border-[var(--cairn-border)] bg-[var(--cairn-surface)] px-4 py-2">
+            <input
+              type="search"
+              value={chatSearchQuery}
+              onChange={(e) => setChatSearchQuery(e.target.value)}
+              placeholder="Search messages in this chat..."
+              className="flex-1 rounded-lg border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-3 py-1 text-sm outline-none focus:border-[var(--cairn-accent)]"
+            />
+            <Button
+              size="sm"
+              variant="secondary"
+              onPress={() => {
+                setChatSearchOpen(false);
+                setChatSearchQuery("");
+              }}
+            >
+              Done
+            </Button>
+          </div>
+        )}
+
+        {errorState && (
+          <div
+            role="alert"
+            className={`flex items-center justify-between gap-2 px-4 py-2 text-xs ${
+              errorState.rateLimited
+                ? "bg-amber-500/15 text-amber-900 dark:text-amber-200"
+                : "bg-red-500/15 text-red-900 dark:text-red-200"
+            }`}
+          >
+            <span>{errorState.message}</span>
+            <button
+              type="button"
+              onClick={() => setErrorState(null)}
+              className="font-semibold underline"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {/* Messages viewport */}
+        <div
+          ref={scrollRef}
+          onScroll={handleScroll}
+          className="flex-1 overflow-y-auto px-3 py-4 sm:px-6"
+        >
+          {messagesLoading ? (
+            <div className="mx-auto max-w-md rounded-xl bg-[var(--cairn-surface)] p-4 text-center text-xs text-[var(--cairn-text-muted)] shadow-xs">
+              Loading conversation...
+            </div>
+          ) : visibleMessages.length === 0 ? (
+            <div className="mx-auto mt-6 max-w-lg rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5 shadow-xs">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--cairn-accent)]">
+                Welcome to Cairn
+              </p>
+              <h3 className="mt-1 text-base font-semibold">
+                Ask anything about Alumnx AI Labs
+              </h3>
+              <p className="mt-1 text-xs text-[var(--cairn-text-muted)]">
+                Every answer is grounded in the official Alumnx knowledge base. If something is not documented, I&apos;ll say so honestly.
+              </p>
+
+              <div className="mt-4 space-y-2">
+                {STARTER_QUESTIONS.map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => void sendMessageText(q)}
+                    className="block w-full rounded-xl border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-3.5 py-2.5 text-left text-xs font-medium transition-colors hover:border-[var(--cairn-accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)]"
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-4 flex items-center justify-between gap-2 border-t border-[var(--cairn-border)] pt-3">
+                <span className="text-xs text-[var(--cairn-text-muted)]">
+                  Want to match roles with a resume?
+                </span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => setAttachmentSheetOpen(true)}
+                >
+                  Try a sample resume
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="mx-auto flex max-w-3xl flex-col">
+              {visibleMessages.map((msg, idx) => {
+                const prev = idx > 0 ? visibleMessages[idx - 1] : null;
+                const dateLabel = getDateChipLabel(msg.createdAt);
+                const prevDateLabel = prev ? getDateChipLabel(prev.createdAt) : null;
+                const showDateChip = dateLabel !== prevDateLabel;
+                const isFirstInGroup =
+                  showDateChip || !prev || prev.role !== msg.role;
+
+                return (
+                  <React.Fragment key={msg.id}>
+                    {showDateChip && (
+                      <div className="my-3 flex justify-center">
+                        <span className="rounded-lg bg-[var(--cairn-surface)] px-3 py-1 text-[11px] font-medium text-[var(--cairn-text-muted)] shadow-xs">
+                          {dateLabel}
+                        </span>
+                      </div>
+                    )}
+                    <ChatBubble
+                      message={msg}
+                      isFirstInGroup={isFirstInGroup}
+                      onInspectInfo={(m) => setInfoMessage(m)}
+                    />
+                  </React.Fragment>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Scroll-to-latest button */}
+        {showScrollToLatest && (
+          <button
+            type="button"
+            onClick={scrollToBottom}
+            aria-label="Scroll to latest message"
+            className="absolute bottom-20 right-5 flex h-9 w-9 items-center justify-center rounded-full border border-[var(--cairn-border)] bg-[var(--cairn-surface)] shadow-md hover:bg-[var(--cairn-canvas)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)]"
+          >
+            <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M3.5 6L8 10.5L12.5 6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        )}
+
+        {/* Attachment sheet */}
+        {attachmentSheetOpen && (
+          <div className="mx-3 mb-2 rounded-xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-3 text-xs shadow-md sm:mx-6">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold">Resume &amp; Jobs (Phase 3)</span>
+              <button
+                type="button"
+                onClick={() => setAttachmentSheetOpen(false)}
+                className="text-[var(--cairn-text-muted)] underline"
+              >
+                Close
+              </button>
+            </div>
+            <p className="mt-1 text-[var(--cairn-text-muted)]">
+              PDF and DOCX resume parsing, PII redaction, and Alumnx Jobs MCP matching will be enabled in Phase 3. Text is processed by Gemini through the Alumnx relay after personal data redaction.
+            </p>
+          </div>
+        )}
+
+        {/* Composer */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void sendMessageText(draft);
+          }}
+          className="flex shrink-0 items-end gap-2 border-t border-[var(--cairn-border)] bg-[var(--cairn-surface)] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-4"
+        >
+          <button
+            type="button"
+            onClick={() => setAttachmentSheetOpen((v) => !v)}
+            aria-label="Open attachments"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--cairn-text-muted)] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] dark:hover:bg-white/10"
+          >
+            <svg className="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path
+                d="M15.5 9.5L9.2 15.8a3.8 3.8 0 01-5.4-5.4l7-7a2.5 2.5 0 013.5 3.5l-6.8 6.8a1.2 1.2 0 01-1.7-1.7l6-6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+
+          <label className="sr-only" htmlFor="chat-composer">
+            Type a message
+          </label>
+          <input
+            id="chat-composer"
+            type="text"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Ask about Alumnx programs, fees, curriculum..."
+            disabled={isTyping}
+            className="h-10 flex-1 rounded-full border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-4 text-sm outline-none focus:border-[var(--cairn-accent)] focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] disabled:opacity-60"
+          />
+
+          <button
+            type="submit"
+            disabled={!draft.trim() || isTyping}
+            aria-label="Send message"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--cairn-accent)] text-white transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] disabled:opacity-40"
+          >
+            <svg className="h-4 w-4 translate-x-0.5" viewBox="0 0 20 20" fill="currentColor">
+              <path d="M2.5 3.2l15 6.8-15 6.8 2.4-5.3L12 10 4.9 8.5 2.5 3.2z" />
+            </svg>
+          </button>
+        </form>
+      </section>
+
+      <MessageInfoModal
+        message={infoMessage}
+        onClose={() => setInfoMessage(null)}
+      />
+
+      <Modal.Backdrop
+        isOpen={deleteDialogOpen}
+        onOpenChange={setDeleteDialogOpen}
+        isDismissable
+      >
+        <Modal.Container placement="center" size="sm">
+          <Modal.Dialog>
+            <Modal.Header>
+              <Modal.Heading>Delete your chat data?</Modal.Heading>
+            </Modal.Header>
+            <Modal.Body className="text-sm text-[var(--cairn-text-muted)]">
+              This permanently removes all saved conversations and messages for your current browser session.
+            </Modal.Body>
+            <Modal.Footer>
+              <Button
+                variant="secondary"
+                onPress={() => setDeleteDialogOpen(false)}
+                isDisabled={deletingData}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                onPress={() => void handleDeleteAllData()}
+                isDisabled={deletingData}
+              >
+                {deletingData ? "Deleting..." : "Delete data"}
+              </Button>
+            </Modal.Footer>
+          </Modal.Dialog>
+        </Modal.Container>
+      </Modal.Backdrop>
+    </div>
+  );
+}
