@@ -1,0 +1,10 @@
+.env*
+!.env.example
+node_modules/
+.next/
+*.pdf
+*.docx
+docs/participant-guide.md
+
+next-env.d.ts
+*.tsbuildinfo

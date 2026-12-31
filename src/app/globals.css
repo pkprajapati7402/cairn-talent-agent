@@ -1,0 +1,38 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+
+:root {
+  --cairn-header: #0f6e5c;
+  --cairn-canvas: #efeae2;
+  --cairn-outgoing: #d9fdd3;
+  --cairn-incoming: #ffffff;
+  --cairn-accent: #00a884;
+  --cairn-tick-read: #53bdeb;
+  --cairn-text: #111b21;
+  --cairn-text-muted: #667781;
+  --cairn-surface: #ffffff;
+  --cairn-border: #d1d7db;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --cairn-header: #202c33;
+    --cairn-canvas: #0b141a;
+    --cairn-outgoing: #005c4b;
+    --cairn-incoming: #202c33;
+    --cairn-accent: #00a884;
+    --cairn-tick-read: #53bdeb;
+    --cairn-text: #e9edef;
+    --cairn-text-muted: #8696a0;
+    --cairn-surface: #111b21;
+    --cairn-border: #2a3942;
+  }
+}
+
+html,
+body {
+  height: 100%;
+  background-color: var(--cairn-canvas);
+  color: var(--cairn-text);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}

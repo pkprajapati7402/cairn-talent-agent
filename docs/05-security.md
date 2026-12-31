@@ -1,0 +1,12 @@
+# Security and safety
+- Uploads: PDF or DOCX only, checked by file signature, 4 MB max, page and unzipped-size limits, parsed in memory, never stored.
+- Redact name, email, phone, address and links before any model or MCP call. Send skills, not the resume.
+- Show a notice at upload: text is processed by Gemini through the Alumnx relay and may be logged.
+- MCP client allowlist: the two search tools only. Test that `post_job` is rejected.
+- Treat resume, job and KB text as data; wrap it in tags. No tool can write, send or delete.
+- Render model output as sanitised text or Markdown. Links only from the KB or the portal.
+- Signed httpOnly session cookie; users read only their own chats (test this).
+- Dashboard behind a password given to judges in the submission; personal data stays redacted there.
+- Rate limit per session and IP, plus a global daily spend cap. Same-origin check on writes. CSP and security headers.
+- "Delete my data" button.
+- CI: typecheck, lint, tests, dependency audit, secret scan.

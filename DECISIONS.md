@@ -1,0 +1,7 @@
+# Architectural Decisions
+
+- **SQL via `@neondatabase/serverless` over an ORM**: Chose direct parameterized tagged-template SQL with `@neondatabase/serverless` so there are zero extra ORM dependencies and full control over Neon HTTP/serverless queries; rejected Drizzle/Prisma to stay lean within the approved stack.
+- **Custom sliding-window 30-rpm limiter and explicit 429/502 backoff in `src/server/llm/client.ts`**: Disabled `@google/genai` implicit retries (`attempts: 1`) and implemented our own deterministic limiter and exponential backoff + `Retry-After` handler so rate limits, retries, and budget caps are strictly enforced and unit-tested without live calls; rejected relying on default SDK retry behavior.
+- **Estimated per-token cost table reconciled with `/v1/usage`**: Added explicit per-model token cost estimation in `src/server/llm/pricing.ts` for per-query/stage/conversation breakdowns while polling `/v1/usage` for authoritative monthly remaining relay budget; rejected guessing costs per request without stage attribution.
+- **Separate `user_sentiment` and `ai_sentiment` columns in Postgres**: Stored Human Provided feedback and AI Evaluated sentiment in dedicated columns on `conversations` (plus message-level feedback on `messages`) so AI evaluation never overwrites explicit user feedback; rejected a single merged sentiment column.
+- **Zod v4 lazy server-only `env.ts`**: Validated all environment variables on the server with placeholder detection and zero `NEXT_PUBLIC_*` secret exposure; rejected `process.env` reads scattered across modules.
