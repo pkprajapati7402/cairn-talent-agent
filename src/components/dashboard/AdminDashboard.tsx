@@ -4,6 +4,18 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button, Tabs } from "@heroui/react";
 import type { DashboardAnalytics, SentimentCounts } from "@/server/db/analyticsRepo";
+import type { KbAuditReport } from "@/server/kb/audit";
+import type {
+  GoldenEvalResult,
+  GroupedGapItem,
+  KbAddendumRecord,
+} from "@/server/kb/gaps";
+
+interface GapDeskData {
+  groups: GroupedGapItem[];
+  addenda: KbAddendumRecord[];
+  audit: KbAuditReport;
+}
 
 function formatUsd(val: number): string {
   return `$${val.toFixed(6)}`;
@@ -83,19 +95,32 @@ export function AdminDashboard({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [batchEvaluating, setBatchEvaluating] = useState(false);
   const [batchNotice, setBatchNotice] = useState<string | null>(null);
+  const [gapDesk, setGapDesk] = useState<GapDeskData | null>(null);
+  const [gapDrafts, setGapDrafts] = useState<Record<string, string>>({});
+  const [approvingKey, setApprovingKey] = useState<string | null>(null);
+  const [lastGoldenResult, setLastGoldenResult] = useState<{
+    label: string;
+    golden: GoldenEvalResult;
+  } | null>(null);
 
   const fetchAnalytics = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await fetch("/api/admin/analytics", { cache: "no-store" });
-      if (res.status === 401) {
+      const [anRes, gapRes] = await Promise.all([
+        fetch("/api/admin/analytics", { cache: "no-store" }),
+        fetch("/api/admin/gaps", { cache: "no-store" }),
+      ]);
+      if (anRes.status === 401 || gapRes.status === 401) {
         setAuthenticated(false);
         return;
       }
-      if (!res.ok) throw new Error("Failed to load analytics");
-      const data = (await res.json()) as DashboardAnalytics;
+      if (!anRes.ok) throw new Error("Failed to load analytics");
+      const data = (await anRes.json()) as DashboardAnalytics;
       setAnalytics(data);
+      if (gapRes.ok) {
+        setGapDesk((await gapRes.json()) as GapDeskData);
+      }
     } catch (err) {
       setLoadError(
         err instanceof Error ? err.message : "Could not load dashboard metrics.",
@@ -108,18 +133,24 @@ export function AdminDashboard({
   useEffect(() => {
     if (!authenticated) return;
     let cancelled = false;
-    fetch("/api/admin/analytics", { cache: "no-store" })
-      .then(async (res) => {
-        if (res.status === 401) {
+    Promise.all([
+      fetch("/api/admin/analytics", { cache: "no-store" }),
+      fetch("/api/admin/gaps", { cache: "no-store" }),
+    ])
+      .then(async ([anRes, gapRes]) => {
+        if (anRes.status === 401 || gapRes.status === 401) {
           if (!cancelled) setAuthenticated(false);
           return null;
         }
-        if (!res.ok) throw new Error("Failed to load analytics");
-        return (await res.json()) as DashboardAnalytics;
+        if (!anRes.ok) throw new Error("Failed to load analytics");
+        const anData = (await anRes.json()) as DashboardAnalytics;
+        const gData = gapRes.ok ? ((await gapRes.json()) as GapDeskData) : null;
+        return { anData, gData };
       })
-      .then((data) => {
-        if (!cancelled && data) {
-          setAnalytics(data);
+      .then((res) => {
+        if (!cancelled && res) {
+          setAnalytics(res.anData);
+          if (res.gData) setGapDesk(res.gData);
         }
       })
       .catch((err) => {
@@ -192,6 +223,47 @@ export function AdminDashboard({
       );
     } finally {
       setBatchEvaluating(false);
+    }
+  };
+
+  const handleApproveGap = async (group: GroupedGapItem) => {
+    const answer = (gapDrafts[group.groupKey] ?? "").trim();
+    if (!answer) return;
+    setApprovingKey(group.groupKey);
+    try {
+      const res = await fetch("/api/admin/gaps/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: group.sampleQuestion,
+          answer,
+          gapIds: group.gapIds,
+        }),
+      });
+      const data = (await res.json()) as {
+        addendum?: KbAddendumRecord;
+        golden?: GoldenEvalResult;
+        error?: string;
+      };
+      if (!res.ok || !data.golden || !data.addendum) {
+        throw new Error(data.error ?? "Failed to approve addendum");
+      }
+      setLastGoldenResult({
+        label: data.addendum.label,
+        golden: data.golden,
+      });
+      setGapDrafts((prev) => {
+        const next = { ...prev };
+        delete next[group.groupKey];
+        return next;
+      });
+      await fetchAnalytics();
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : "Could not approve gap answer.",
+      );
+    } finally {
+      setApprovingKey(null);
     }
   };
 
@@ -373,10 +445,71 @@ export function AdminDashboard({
                     Conversations
                     <Tabs.Indicator />
                   </Tabs.Tab>
+                  <Tabs.Tab id="gaps">
+                    Gap &amp; Conflict Desk
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
                 </Tabs.List>
               </Tabs.ListContainer>
 
               <Tabs.Panel id="overview" className="mt-4 space-y-5">
+                {/* Budget Governor & Resume-to-Programme Funnel */}
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                  <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-sm font-semibold">Budget Governor</h2>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
+                          analytics.budgetGovernor.mode === "normal"
+                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                            : analytics.budgetGovernor.mode === "conserve"
+                              ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                              : "bg-red-500/15 text-red-700 dark:text-red-300"
+                        }`}
+                      >
+                        {analytics.budgetGovernor.mode}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-[var(--cairn-text-muted)]">
+                      {analytics.budgetGovernor.reason}
+                    </p>
+                    <p className="mt-2 text-xs">
+                      Remaining:{" "}
+                      <span className="font-semibold">
+                        {analytics.budgetGovernor.remainingUsd !== null
+                          ? `$${analytics.budgetGovernor.remainingUsd.toFixed(4)} (${analytics.budgetGovernor.remainingPct ?? 0}%)`
+                          : "—"}
+                      </span>{" "}
+                      of ${analytics.budgetGovernor.limitUsd.toFixed(2)}
+                    </p>
+                  </section>
+
+                  <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
+                    <h2 className="text-sm font-semibold">Resume &amp; Skill-Gap Funnel</h2>
+                    <p className="mt-0.5 text-xs text-[var(--cairn-text-muted)]">
+                      Tracks progression from resume upload through Alumnx programme discovery
+                    </p>
+                    <div className="mt-3 grid grid-cols-4 gap-2 text-center">
+                      {[
+                        { label: "Resume", val: analytics.funnel.resumeLoaded },
+                        { label: "Jobs shown", val: analytics.funnel.jobsShown },
+                        { label: "Gap viewed", val: analytics.funnel.gapViewed },
+                        { label: "Programme", val: analytics.funnel.programmeViewed },
+                      ].map((step) => (
+                        <div
+                          key={step.label}
+                          className="rounded-xl bg-[var(--cairn-canvas)] p-2.5"
+                        >
+                          <p className="text-base font-semibold">{step.val}</p>
+                          <p className="text-[10px] text-[var(--cairn-text-muted)]">
+                            {step.label}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                </div>
+
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                   {/* Question Types */}
                   <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
@@ -670,6 +803,144 @@ export function AdminDashboard({
                     </table>
                   </div>
                 </section>
+              </Tabs.Panel>
+
+              <Tabs.Panel id="gaps" className="mt-4 space-y-5">
+                {lastGoldenResult && (
+                  <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs">
+                    <p className="font-semibold">
+                      Addendum approved ({lastGoldenResult.label}) — Golden tests rerun complete
+                    </p>
+                    <p className="mt-1">
+                      Golden retrieval passed: {lastGoldenResult.golden.retrievalPassed}/
+                      {lastGoldenResult.golden.totalCases} · New addendum retrieved:{" "}
+                      {lastGoldenResult.golden.addendumRetrieved ? "Yes" : "No"}
+                    </p>
+                  </div>
+                )}
+
+                {/* KB Audit Conflicts */}
+                <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
+                  <h2 className="text-sm font-semibold">
+                    KB Audit Conflicts (Dates, Fees, Durations)
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[var(--cairn-text-muted)]">
+                    Scanned {gapDesk?.audit.facts.length ?? 0} facts across kb/alumnx-overview.md and kb/overview.md. Conflicts are surfaced explicitly and never silently resolved.
+                  </p>
+                  {!gapDesk || gapDesk.audit.conflicts.length === 0 ? (
+                    <p className="mt-3 text-xs text-[var(--cairn-text-muted)]">
+                      No conflicting values flagged.
+                    </p>
+                  ) : (
+                    <div className="mt-3 space-y-3">
+                      {gapDesk.audit.conflicts.map((conflict, idx) => (
+                        <div
+                          key={`${conflict.topic}-${idx}`}
+                          className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs"
+                        >
+                          <p className="font-semibold">
+                            [{conflict.topic} · {conflict.kind}] {conflict.description}
+                          </p>
+                          <ul className="mt-1.5 space-y-1 text-[11px]">
+                            {conflict.values.slice(0, 6).map((v, vi) => (
+                              <li key={vi}>
+                                <span className="font-semibold uppercase">({v.source})</span>{" "}
+                                <span className="font-medium">{v.value}</span> —{" "}
+                                <span className="text-[var(--cairn-text-muted)]">
+                                  {v.context}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                {/* Grouped Gaps & Admin Approval */}
+                <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
+                  <h2 className="text-sm font-semibold">
+                    Grouped Unanswered &amp; Thumbs-Down Questions
+                  </h2>
+                  {!gapDesk || gapDesk.groups.length === 0 ? (
+                    <p className="mt-3 text-xs text-[var(--cairn-text-muted)]">
+                      No unanswered or thumbs-down questions yet.
+                    </p>
+                  ) : (
+                    <div className="mt-3 space-y-3">
+                      {gapDesk.groups.map((group) => (
+                        <div
+                          key={group.groupKey}
+                          className="rounded-xl border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] p-3 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="font-semibold">{group.sampleQuestion}</p>
+                            <span className="rounded-full bg-[var(--cairn-surface)] px-2 py-0.5 text-[10px] font-medium">
+                              {group.count}× · {group.sources.join(", ")} · {group.status}
+                            </span>
+                          </div>
+                          {group.status === "open" ? (
+                            <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                              <input
+                                type="text"
+                                value={gapDrafts[group.groupKey] ?? ""}
+                                onChange={(e) =>
+                                  setGapDrafts((prev) => ({
+                                    ...prev,
+                                    [group.groupKey]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Write verified admin answer to publish as addendum..."
+                                className="flex-1 rounded-lg border border-[var(--cairn-border)] bg-[var(--cairn-surface)] px-3 py-1.5 text-xs outline-none focus:border-[var(--cairn-accent)]"
+                              />
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                isDisabled={
+                                  approvingKey === group.groupKey ||
+                                  !(gapDrafts[group.groupKey] ?? "").trim()
+                                }
+                                onPress={() => void handleApproveGap(group)}
+                              >
+                                {approvingKey === group.groupKey
+                                  ? "Approving..."
+                                  : "Approve & Rerun Tests"}
+                              </Button>
+                            </div>
+                          ) : (
+                            <p className="mt-1.5 text-[11px] text-emerald-700 dark:text-emerald-300">
+                              Approved: {group.approvedAnswer}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                {/* Approved Addenda */}
+                {gapDesk && gapDesk.addenda.length > 0 && (
+                  <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
+                    <h2 className="text-sm font-semibold">Published Admin Addenda</h2>
+                    <ul className="mt-3 space-y-2 text-xs">
+                      {gapDesk.addenda.map((add) => (
+                        <li
+                          key={add.id}
+                          className="rounded-xl border border-[var(--cairn-border)] p-3"
+                        >
+                          <p className="text-[10px] font-semibold uppercase text-[var(--cairn-accent)]">
+                            {add.label} · [{add.chunkId}]
+                          </p>
+                          <p className="mt-0.5 font-medium">{add.question}</p>
+                          <p className="mt-1 text-[var(--cairn-text-muted)]">
+                            {add.answer}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
               </Tabs.Panel>
             </Tabs>
           </>

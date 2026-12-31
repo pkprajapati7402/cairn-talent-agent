@@ -19,6 +19,11 @@ import {
 import { rankJobsForProfile, type ScoredJob } from "@/server/jobs/scoring";
 import { getAllowedKbUrls, hybridSearchKb } from "@/server/kb/search";
 import type { KbSearchHit } from "@/server/kb/types";
+import {
+  getBudgetGovernorStatus,
+  markRelayRateLimited,
+  type BudgetGovernorStatus,
+} from "@/server/llm/budgetGovernor";
 import { BudgetExhaustedError, getLlmClient, type LlmClient } from "@/server/llm/client";
 import { RateLimitError } from "@/server/llm/limiter";
 import { clearAnswerCache, getCachedAnswer, setCachedAnswer } from "./cache";
@@ -88,6 +93,7 @@ export interface ChatTurnInput {
   disableCache?: boolean;
   embedQueryFn?: (q: string) => Promise<number[]>;
   mcpConnector?: McpConnector;
+  budgetStatusOverride?: BudgetGovernorStatus;
 }
 
 export interface ChatTurnResult {
@@ -258,14 +264,20 @@ export async function runChatTurn(input: ChatTurnInput): Promise<ChatTurnResult>
     embedQueryFn: input.embedQueryFn,
   });
 
+  const governor =
+    input.budgetStatusOverride ?? (await getBudgetGovernorStatus());
   const readiness = getEnvReadiness();
-  const canCallLlm = Boolean(input.llmClient) || readiness.llmConfigured;
+  const canCallLlm =
+    governor.mode !== "limited" &&
+    (Boolean(input.llmClient) || readiness.llmConfigured);
 
   if (!canCallLlm) {
     const fallback = buildFallbackReply(
       retrievedHits,
       false,
-      "Limited mode — showing matched KB excerpt",
+      governor.mode === "limited"
+        ? "Assistant is in limited mode (API budget/rate limit reached) — quoting matched KB passage"
+        : "Limited mode — showing matched KB excerpt",
     );
     if (fallback.abstained) {
       await recordKbGap({
@@ -343,7 +355,7 @@ export async function runChatTurn(input: ChatTurnInput): Promise<ChatTurnResult>
         contents,
         config: {
           temperature: 0.1,
-          maxOutputTokens: 1024,
+          maxOutputTokens: governor.mode === "conserve" ? 512 : 1024,
           tools: [
             {
               functionDeclarations: [
@@ -479,10 +491,13 @@ export async function runChatTurn(input: ChatTurnInput): Promise<ChatTurnResult>
       contents.push({ role: "user", parts: functionResponses });
     }
   } catch (err) {
+    if (err instanceof RateLimitError) {
+      markRelayRateLimited();
+    }
     const isDegradeable =
       err instanceof BudgetExhaustedError || err instanceof RateLimitError;
     const reason = isDegradeable
-      ? "Limited mode (rate limit or budget reached)"
+      ? "Assistant is in limited mode (rate limit or budget reached)"
       : "Limited mode (model service temporarily unavailable)";
     const fallback = buildFallbackReply(retrievedHits, false, reason);
 

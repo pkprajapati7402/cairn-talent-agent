@@ -3,7 +3,11 @@
 import { useState } from "react";
 import { JobCards } from "./JobCards";
 import { SafeMessageText } from "./SafeMessageText";
-import type { ClientMessage, ClientMessageStatus } from "./types";
+import type {
+  ClientMessage,
+  ClientMessageStatus,
+  ClientResumeProfile,
+} from "./types";
 
 function formatTime(iso: string): string {
   const date = new Date(iso);
@@ -67,15 +71,22 @@ export interface FeedbackSelection {
 interface ChatBubbleProps {
   message: ClientMessage;
   isFirstInGroup: boolean;
+  resumeProfile?: ClientResumeProfile | null;
   onInspectInfo?: (message: ClientMessage) => void;
   onFeedback?: (message: ClientMessage, feedback: FeedbackSelection) => void;
+  onTrackEvent?: (
+    eventType: "gap_viewed" | "programme_viewed",
+    metadata?: Record<string, unknown>,
+  ) => void;
 }
 
 export function ChatBubble({
   message,
   isFirstInGroup,
+  resumeProfile,
   onInspectInfo,
   onFeedback,
+  onTrackEvent,
 }: ChatBubbleProps) {
   const isUser = message.role === "user";
   const [showRatings, setShowRatings] = useState(false);
@@ -109,7 +120,11 @@ export function ChatBubble({
         <SafeMessageText text={message.content} />
 
         {!isUser && message.jobs && message.jobs.length > 0 && (
-          <JobCards jobs={message.jobs} />
+          <JobCards
+            jobs={message.jobs}
+            profile={resumeProfile}
+            onTrackEvent={onTrackEvent}
+          />
         )}
 
         <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1">

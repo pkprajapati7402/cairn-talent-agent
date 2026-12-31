@@ -1,5 +1,9 @@
 import { getEnvReadiness } from "@/server/env";
 import { redactPersonalData } from "@/server/guard/redact";
+import {
+  getBudgetGovernorStatus,
+  type BudgetGovernorStatus,
+} from "@/server/llm/budgetGovernor";
 import { getLlmClient, type RelayUsageResponse } from "@/server/llm/client";
 import { getMemoryStore, type SentimentLabel } from "./chatRepo";
 import { getSql, isDatabaseConfigured } from "./index";
@@ -24,6 +28,13 @@ export interface DashboardAnalytics {
     openKbGaps: number;
   };
   relayUsage: RelayUsageResponse | null;
+  budgetGovernor: BudgetGovernorStatus;
+  funnel: {
+    resumeLoaded: number;
+    jobsShown: number;
+    gapViewed: number;
+    programmeViewed: number;
+  };
   questionTypes: Array<{
     category: string;
     conversations: number;
@@ -115,7 +126,10 @@ async function safeGetRelayUsage(): Promise<RelayUsageResponse | null> {
 }
 
 export async function getDashboardAnalytics(): Promise<DashboardAnalytics> {
-  const relayUsage = await safeGetRelayUsage();
+  const [relayUsage, budgetGovernor] = await Promise.all([
+    safeGetRelayUsage(),
+    getBudgetGovernorStatus(),
+  ]);
 
   if (!isDatabaseConfigured()) {
     const store = getMemoryStore();
@@ -281,6 +295,15 @@ export async function getDashboardAnalytics(): Promise<DashboardAnalytics> {
         openKbGaps: store.gaps.filter((g) => g.status === "open").length,
       },
       relayUsage,
+      budgetGovernor,
+      funnel: {
+        resumeLoaded:
+          (eventMap.get("resume_uploaded") ?? 0) +
+          (eventMap.get("sample_resume_loaded") ?? 0),
+        jobsShown: eventMap.get("jobs_matched") ?? 0,
+        gapViewed: eventMap.get("gap_viewed") ?? 0,
+        programmeViewed: eventMap.get("programme_viewed") ?? 0,
+      },
       questionTypes: Array.from(categoryMap.entries())
         .map(([category, v]) => ({
           category,
@@ -520,6 +543,11 @@ export async function getDashboardAnalytics(): Promise<DashboardAnalytics> {
   );
   const totalMessages = Number(msgStats[0]?.total_messages ?? 0);
 
+  const eventCountMap = new Map<string, number>();
+  for (const e of eventRows) {
+    eventCountMap.set(String(e.event_type), Number(e.count ?? 0));
+  }
+
   return {
     generatedAt: new Date().toISOString(),
     storageMode: "postgres",
@@ -536,6 +564,15 @@ export async function getDashboardAnalytics(): Promise<DashboardAnalytics> {
       openKbGaps: Number(gapRows[0]?.open_gaps ?? 0),
     },
     relayUsage,
+    budgetGovernor,
+    funnel: {
+      resumeLoaded:
+        (eventCountMap.get("resume_uploaded") ?? 0) +
+        (eventCountMap.get("sample_resume_loaded") ?? 0),
+      jobsShown: eventCountMap.get("jobs_matched") ?? 0,
+      gapViewed: eventCountMap.get("gap_viewed") ?? 0,
+      programmeViewed: eventCountMap.get("programme_viewed") ?? 0,
+    },
     questionTypes: Array.from(categoryMap.entries())
       .map(([category, v]) => ({
         category,

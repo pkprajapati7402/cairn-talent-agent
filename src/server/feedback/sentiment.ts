@@ -9,6 +9,7 @@ import {
 import { getEnvReadiness } from "@/server/env";
 import { redactPersonalData } from "@/server/guard/redact";
 import { wrapAsDataTag } from "@/server/guard/sanitize";
+import { getBudgetGovernorStatus } from "@/server/llm/budgetGovernor";
 import { getLlmClient, type LlmClient } from "@/server/llm/client";
 
 export const humanFeedbackSchema = z
@@ -167,8 +168,11 @@ export async function evaluateConversationSentimentOnce(params: {
   }
 
   const readiness = getEnvReadiness();
+  const governor = await getBudgetGovernorStatus();
   const canCallLlm =
-    !params.skipAiCall && (Boolean(params.llmClient) || readiness.llmConfigured);
+    !params.skipAiCall &&
+    !governor.skipAiSentiment &&
+    (Boolean(params.llmClient) || readiness.llmConfigured);
 
   let result = evaluateSentimentDeterministic(data.messages);
 

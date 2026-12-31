@@ -210,6 +210,20 @@ export function ChatShell() {
     setMobilePane("chat");
   };
 
+  const trackFunnelEvent = useCallback(
+    (
+      eventType: "gap_viewed" | "programme_viewed" | "message_info_opened",
+      metadata?: Record<string, unknown>,
+    ) => {
+      void fetch("/api/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eventType, metadata }),
+      }).catch(() => {});
+    },
+    [],
+  );
+
   const handleFeedback = async (
     msg: ClientMessage,
     feedback: FeedbackSelection,
@@ -821,8 +835,13 @@ export function ChatShell() {
                     <ChatBubble
                       message={msg}
                       isFirstInGroup={isFirstInGroup}
-                      onInspectInfo={(m) => setInfoMessage(m)}
+                      resumeProfile={resumeProfile}
+                      onInspectInfo={(m) => {
+                        trackFunnelEvent("message_info_opened", { messageId: m.id });
+                        setInfoMessage(m);
+                      }}
                       onFeedback={(m, fb) => void handleFeedback(m, fb)}
+                      onTrackEvent={trackFunnelEvent}
                     />
                   </React.Fragment>
                 );
