@@ -40,6 +40,7 @@ export function verifyAssistantReply(
   draftText: string,
   retrievedHits: KbSearchHit[],
   allowedUrls: Set<string>,
+  options: { hasToolJobs?: boolean } = {},
 ): VerificationResult {
   const trimmed = draftText.trim();
   if (!trimmed) {
@@ -108,7 +109,7 @@ export function verifyAssistantReply(
     }
   }
 
-  if (citedIds.size === 0) {
+  if (citedIds.size === 0 && !options.hasToolJobs) {
     return {
       status: "fail",
       abstained: false,

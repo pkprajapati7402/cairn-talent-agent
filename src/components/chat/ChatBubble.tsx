@@ -1,5 +1,6 @@
 "use client";
 
+import { JobCards } from "./JobCards";
 import { SafeMessageText } from "./SafeMessageText";
 import type { ClientMessage, ClientMessageStatus } from "./types";
 
@@ -96,6 +97,10 @@ export function ChatBubble({
         )}
 
         <SafeMessageText text={message.content} />
+
+        {!isUser && message.jobs && message.jobs.length > 0 && (
+          <JobCards jobs={message.jobs} />
+        )}
 
         <div className="mt-1 flex items-center justify-end gap-1.5">
           {!isUser && onInspectInfo && (

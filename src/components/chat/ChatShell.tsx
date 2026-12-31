@@ -4,7 +4,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Button, Modal } from "@heroui/react";
 import { ChatBubble } from "./ChatBubble";
 import { MessageInfoModal } from "./MessageInfoModal";
-import type { ClientConversation, ClientMessage } from "./types";
+import { ResumeProfileModal } from "./ResumeProfileModal";
+import type {
+  ClientConversation,
+  ClientMessage,
+  ClientResumeProfile,
+} from "./types";
 
 const STARTER_QUESTIONS = [
   "What is the AI FDE Accelerator fee and weekly schedule?",
@@ -58,7 +63,16 @@ export function ChatShell() {
   const [deletingData, setDeletingData] = useState(false);
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
 
+  const [resumeProfile, setResumeProfile] = useState<ClientResumeProfile | null>(null);
+  const [redactedCount, setRedactedCount] = useState(0);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profileModalKey, setProfileModalKey] = useState(0);
+  const [uploadingResume, setUploadingResume] = useState(false);
+  const [matchingJobs, setMatchingJobs] = useState(false);
+  const [quickJobKeyword, setQuickJobKeyword] = useState("");
+
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const tempSeqRef = useRef(0);
 
   const scrollToBottom = useCallback(() => {
@@ -115,6 +129,28 @@ export function ChatShell() {
       .finally(() => {
         if (!cancelled) setListLoading(false);
       });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/resume/profile", { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as {
+          profile: ClientResumeProfile | null;
+          redactedCount: number;
+        };
+      })
+      .then((data) => {
+        if (!cancelled && data?.profile) {
+          setResumeProfile(data.profile);
+          setRedactedCount(data.redactedCount ?? 0);
+        }
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -255,6 +291,8 @@ export function ChatShell() {
       setConversations([]);
       setActiveId(null);
       setMessages([]);
+      setResumeProfile(null);
+      setRedactedCount(0);
       setDeleteDialogOpen(false);
       setErrorState(null);
     } catch (err) {
@@ -264,6 +302,148 @@ export function ChatShell() {
       });
     } finally {
       setDeletingData(false);
+    }
+  };
+
+  const handleResumeFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setErrorState(null);
+    setUploadingResume(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/resume/upload", {
+        method: "POST",
+        body: formData,
+      });
+      const data = (await res.json()) as {
+        profile?: ClientResumeProfile;
+        redactedCount?: number;
+        error?: string;
+      };
+      if (!res.ok || !data.profile) {
+        throw new Error(data.error ?? "Resume upload failed.");
+      }
+      setResumeProfile(data.profile);
+      setRedactedCount(data.redactedCount ?? 0);
+      setProfileModalKey((k) => k + 1);
+      setProfileModalOpen(true);
+      setAttachmentSheetOpen(false);
+    } catch (err) {
+      setErrorState({
+        message:
+          err instanceof Error ? err.message : "Could not parse uploaded resume.",
+      });
+    } finally {
+      setUploadingResume(false);
+    }
+  };
+
+  const handleTrySampleResume = async () => {
+    setErrorState(null);
+    setUploadingResume(true);
+    try {
+      const res = await fetch("/api/resume/sample", { method: "POST" });
+      const data = (await res.json()) as {
+        profile?: ClientResumeProfile;
+        redactedCount?: number;
+        error?: string;
+      };
+      if (!res.ok || !data.profile) {
+        throw new Error(data.error ?? "Could not load sample resume.");
+      }
+      setResumeProfile(data.profile);
+      setRedactedCount(data.redactedCount ?? 0);
+      setProfileModalKey((k) => k + 1);
+      setProfileModalOpen(true);
+      setAttachmentSheetOpen(false);
+    } catch (err) {
+      setErrorState({
+        message:
+          err instanceof Error ? err.message : "Could not load sample resume.",
+      });
+    } finally {
+      setUploadingResume(false);
+    }
+  };
+
+  const runJobMatch = async (keyword: string) => {
+    setErrorState(null);
+    setMatchingJobs(true);
+    setIsTyping(true);
+    try {
+      const res = await fetch("/api/jobs/match", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(keyword ? { keyword } : {}),
+          ...(activeId ? { conversationId: activeId } : {}),
+          postToChat: true,
+        }),
+      });
+      const data = (await res.json()) as {
+        conversationId?: string;
+        assistantMessage?: ClientMessage;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error ?? "Could not match jobs.");
+      }
+      if (data.conversationId) {
+        setActiveId(data.conversationId);
+      }
+      if (data.assistantMessage) {
+        setMessages((prev) => [...prev, data.assistantMessage!]);
+        void refreshConversations();
+        setTimeout(scrollToBottom, 40);
+      }
+      setProfileModalOpen(false);
+      setAttachmentSheetOpen(false);
+    } catch (err) {
+      setErrorState({
+        message:
+          err instanceof Error
+            ? err.message
+            : "Alumnx Jobs matching is unavailable right now.",
+      });
+    } finally {
+      setMatchingJobs(false);
+      setIsTyping(false);
+    }
+  };
+
+  const handleSaveProfileAndMatch = async (
+    updated: ClientResumeProfile,
+    keyword: string,
+  ) => {
+    setErrorState(null);
+    setMatchingJobs(true);
+    try {
+      const saveRes = await fetch("/api/resume/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updated),
+      });
+      const saveData = (await saveRes.json()) as {
+        profile?: ClientResumeProfile;
+        error?: string;
+      };
+      if (!saveRes.ok || !saveData.profile) {
+        throw new Error(saveData.error ?? "Could not save profile changes.");
+      }
+      setResumeProfile(saveData.profile);
+      await runJobMatch(keyword);
+    } catch (err) {
+      setMatchingJobs(false);
+      setErrorState({
+        message:
+          err instanceof Error ? err.message : "Could not save resume profile.",
+      });
     }
   };
 
@@ -421,6 +601,18 @@ export function ChatShell() {
           </div>
 
           <div className="flex items-center gap-1.5">
+            {resumeProfile && (
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileModalKey((k) => k + 1);
+                  setProfileModalOpen(true);
+                }}
+                className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium hover:bg-white/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                Resume ({resumeProfile.skills.length})
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -515,17 +707,27 @@ export function ChatShell() {
                 ))}
               </div>
 
-              <div className="mt-4 flex items-center justify-between gap-2 border-t border-[var(--cairn-border)] pt-3">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--cairn-border)] pt-3">
                 <span className="text-xs text-[var(--cairn-text-muted)]">
                   Want to match roles with a resume?
                 </span>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onPress={() => setAttachmentSheetOpen(true)}
-                >
-                  Try a sample resume
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onPress={() => void handleTrySampleResume()}
+                    isDisabled={uploadingResume}
+                  >
+                    {uploadingResume ? "Loading..." : "Try a sample resume"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onPress={() => setAttachmentSheetOpen(true)}
+                  >
+                    Upload PDF/DOCX
+                  </Button>
+                </div>
               </div>
             </div>
           ) : (
@@ -575,9 +777,9 @@ export function ChatShell() {
 
         {/* Attachment sheet */}
         {attachmentSheetOpen && (
-          <div className="mx-3 mb-2 rounded-xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-3 text-xs shadow-md sm:mx-6">
+          <div className="mx-3 mb-2 space-y-2.5 rounded-xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-3.5 text-xs shadow-md sm:mx-6">
             <div className="flex items-center justify-between">
-              <span className="font-semibold">Resume &amp; Jobs (Phase 3)</span>
+              <span className="font-semibold">Resume Upload &amp; Alumnx Jobs</span>
               <button
                 type="button"
                 onClick={() => setAttachmentSheetOpen(false)}
@@ -586,9 +788,67 @@ export function ChatShell() {
                 Close
               </button>
             </div>
-            <p className="mt-1 text-[var(--cairn-text-muted)]">
-              PDF and DOCX resume parsing, PII redaction, and Alumnx Jobs MCP matching will be enabled in Phase 3. Text is processed by Gemini through the Alumnx relay after personal data redaction.
+
+            <p className="rounded-lg bg-[var(--cairn-canvas)] p-2 text-[11px] text-[var(--cairn-text-muted)]">
+              Privacy notice: Uploaded PDF/DOCX files (max 4 MB) are parsed in memory and never stored. Name, email, phone, address, and personal links are redacted before analysis; redacted text is processed by Gemini through the Alumnx relay and may be logged.
             </p>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              onChange={(e) => void handleResumeFileChange(e)}
+              className="hidden"
+            />
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                onPress={() => fileInputRef.current?.click()}
+                isDisabled={uploadingResume}
+              >
+                {uploadingResume ? "Parsing resume..." : "Choose PDF / DOCX"}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onPress={() => void handleTrySampleResume()}
+                isDisabled={uploadingResume}
+              >
+                Try sample resume (fictional)
+              </Button>
+              {resumeProfile && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => {
+                    setProfileModalKey((k) => k + 1);
+                    setProfileModalOpen(true);
+                  }}
+                >
+                  Edit profile &amp; match jobs
+                </Button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 border-t border-[var(--cairn-border)] pt-2">
+              <input
+                type="text"
+                value={quickJobKeyword}
+                onChange={(e) => setQuickJobKeyword(e.target.value)}
+                placeholder="Search Alumnx Jobs by keyword (e.g. AI Engineer)"
+                className="flex-1 rounded-lg border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-3 py-1.5 text-xs outline-none focus:border-[var(--cairn-accent)]"
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                isDisabled={matchingJobs || (!quickJobKeyword.trim() && !resumeProfile)}
+                onPress={() => void runJobMatch(quickJobKeyword.trim())}
+              >
+                {matchingJobs ? "Searching..." : "Find Jobs"}
+              </Button>
+            </div>
           </div>
         )}
 
@@ -644,6 +904,16 @@ export function ChatShell() {
       <MessageInfoModal
         message={infoMessage}
         onClose={() => setInfoMessage(null)}
+      />
+
+      <ResumeProfileModal
+        key={profileModalKey}
+        isOpen={profileModalOpen}
+        profile={resumeProfile}
+        redactedCount={redactedCount}
+        isMatchingJobs={matchingJobs}
+        onClose={() => setProfileModalOpen(false)}
+        onSaveAndMatch={handleSaveProfileAndMatch}
       />
 
       <Modal.Backdrop

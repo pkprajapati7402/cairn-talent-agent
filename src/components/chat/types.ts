@@ -13,6 +13,35 @@ export interface ClientSourceCitation {
   score: number;
 }
 
+export interface ClientScoredJob {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  jobType?: string;
+  skills: string[];
+  description: string;
+  url: string;
+  postedAt?: string;
+  sourceTool: "search_jobs_by_keyword" | "search_jobs_by_resume";
+  score: number;
+  matchedSkills: string[];
+  missingSkills: string[];
+  experienceFit: "strong" | "good" | "stretch";
+  explanation: string;
+}
+
+export interface ClientResumeProfile {
+  skills: string[];
+  yearsExperience: number | null;
+  experienceLevel: "fresher" | "early" | "mid" | "senior";
+  roles: string[];
+  education: string[];
+  domains: string[];
+  summary: string;
+  isSample?: boolean;
+}
+
 export interface ClientMessage {
   id: string;
   conversationId: string;
@@ -21,6 +50,7 @@ export interface ClientMessage {
   status: ClientMessageStatus;
   routeTaken?: string | null;
   sources?: ClientSourceCitation[] | null;
+  jobs?: ClientScoredJob[] | null;
   verifierStatus?: "pass" | "fail" | "skipped" | null;
   verifierNotes?: string | null;
   tokensUsed?: {

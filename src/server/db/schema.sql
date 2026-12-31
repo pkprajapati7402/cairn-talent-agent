@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS messages (
   status TEXT NOT NULL DEFAULT 'answered' CHECK (status IN ('sending', 'sent', 'processing', 'answered', 'error')),
   route_taken TEXT,
   sources_json JSONB,
+  jobs_json JSONB,
   verifier_status TEXT CHECK (verifier_status IN ('pass', 'fail', 'skipped')),
   verifier_notes TEXT,
   -- Message-level explicit human feedback (never overwritten by AI evaluation)
@@ -92,3 +93,12 @@ CREATE TABLE IF NOT EXISTS analytics_events (
 
 CREATE INDEX IF NOT EXISTS idx_analytics_events_type_created
   ON analytics_events (event_type, created_at DESC);
+
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS jobs_json JSONB;
+
+CREATE TABLE IF NOT EXISTS session_profiles (
+  session_id TEXT PRIMARY KEY,
+  profile_json JSONB NOT NULL,
+  redacted_count INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

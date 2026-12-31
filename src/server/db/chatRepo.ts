@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import type { ScoredJob } from "@/server/jobs/scoring";
+import type { ResumeProfile } from "@/server/resume/profile";
 import { getSql, isDatabaseConfigured } from "./index";
 
 export type MessageStatus = "sending" | "sent" | "processing" | "answered" | "error";
@@ -32,6 +34,7 @@ export interface ChatMessageRecord {
   status: MessageStatus;
   routeTaken?: string | null;
   sources?: SourceCitation[] | null;
+  jobs?: ScoredJob[] | null;
   verifierStatus?: "pass" | "fail" | "skipped" | null;
   verifierNotes?: string | null;
   tokensUsed?: {
@@ -62,6 +65,7 @@ export interface ConversationRecord {
 interface MemoryStore {
   conversations: Map<string, ConversationRecord>;
   messages: Map<string, ChatMessageRecord[]>;
+  profiles: Map<string, { profile: ResumeProfile; redactedCount: number; updatedAt: string }>;
   gaps: Array<{
     id: string;
     conversationId: string | null;
@@ -89,6 +93,7 @@ function getMemoryStore(): MemoryStore {
     globalForMemory.__cairnMemoryStore = {
       conversations: new Map(),
       messages: new Map(),
+      profiles: new Map(),
       gaps: [],
       events: [],
     };
@@ -237,6 +242,7 @@ export async function getConversationWithMessages(
       m.status,
       m.route_taken,
       m.sources_json,
+      m.jobs_json,
       m.verifier_status,
       m.verifier_notes,
       m.feedback_value,
@@ -276,6 +282,7 @@ export async function getConversationWithMessages(
       sources: Array.isArray(m.sources_json)
         ? (m.sources_json as SourceCitation[])
         : null,
+      jobs: Array.isArray(m.jobs_json) ? (m.jobs_json as ScoredJob[]) : null,
       verifierStatus: (m.verifier_status as "pass" | "fail" | "skipped" | null) ?? null,
       verifierNotes: m.verifier_notes ? String(m.verifier_notes) : null,
       tokensUsed: {
@@ -302,6 +309,7 @@ export async function appendChatMessage(params: {
   status: MessageStatus;
   routeTaken?: string;
   sources?: SourceCitation[];
+  jobs?: ScoredJob[];
   verifierStatus?: "pass" | "fail" | "skipped";
   verifierNotes?: string;
   tokensUsed?: {
@@ -342,6 +350,7 @@ export async function appendChatMessage(params: {
       status: params.status,
       routeTaken: params.routeTaken ?? null,
       sources: params.sources ?? null,
+      jobs: params.jobs ?? null,
       verifierStatus: params.verifierStatus ?? null,
       verifierNotes: params.verifierNotes ?? null,
       tokensUsed: params.tokensUsed ?? null,
@@ -364,6 +373,7 @@ export async function appendChatMessage(params: {
       status,
       route_taken,
       sources_json,
+      jobs_json,
       verifier_status,
       verifier_notes
     ) VALUES (
@@ -374,6 +384,7 @@ export async function appendChatMessage(params: {
       ${params.status},
       ${params.routeTaken ?? null},
       ${params.sources ? JSON.stringify(params.sources) : null}::jsonb,
+      ${params.jobs ? JSON.stringify(params.jobs) : null}::jsonb,
       ${params.verifierStatus ?? null},
       ${params.verifierNotes ?? null}
     )
@@ -401,6 +412,7 @@ export async function appendChatMessage(params: {
     status: params.status,
     routeTaken: params.routeTaken ?? null,
     sources: params.sources ?? null,
+    jobs: params.jobs ?? null,
     verifierStatus: params.verifierStatus ?? null,
     verifierNotes: params.verifierNotes ?? null,
     tokensUsed: params.tokensUsed ?? null,
@@ -453,6 +465,7 @@ export async function deleteSessionData(sessionId: string): Promise<number> {
       }
     }
     store.events = store.events.filter((e) => e.sessionId !== sessionId);
+    store.profiles.delete(sessionId);
     return deleted;
   }
 
@@ -464,5 +477,63 @@ export async function deleteSessionData(sessionId: string): Promise<number> {
   `) as Array<Record<string, unknown>>;
 
   await sql`DELETE FROM analytics_events WHERE session_id = ${sessionId}`;
+  await sql`DELETE FROM session_profiles WHERE session_id = ${sessionId}`;
   return rows.length;
+}
+
+export async function getSessionResumeProfile(sessionId: string): Promise<{
+  profile: ResumeProfile;
+  redactedCount: number;
+  updatedAt: string;
+} | null> {
+  if (!isDatabaseConfigured()) {
+    return getMemoryStore().profiles.get(sessionId) ?? null;
+  }
+
+  const sql = getSql();
+  const rows = (await sql`
+    SELECT profile_json, redacted_count, updated_at
+    FROM session_profiles
+    WHERE session_id = ${sessionId}
+    LIMIT 1
+  `) as Array<Record<string, unknown>>;
+
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    profile: row.profile_json as ResumeProfile,
+    redactedCount: Number(row.redacted_count ?? 0),
+    updatedAt: new Date(String(row.updated_at)).toISOString(),
+  };
+}
+
+export async function saveSessionResumeProfile(
+  sessionId: string,
+  profile: ResumeProfile,
+  redactedCount = 0,
+): Promise<{ profile: ResumeProfile; redactedCount: number; updatedAt: string }> {
+  const nowIso = new Date().toISOString();
+  if (!isDatabaseConfigured()) {
+    const entry = { profile, redactedCount, updatedAt: nowIso };
+    getMemoryStore().profiles.set(sessionId, entry);
+    return entry;
+  }
+
+  const sql = getSql();
+  const rows = (await sql`
+    INSERT INTO session_profiles (session_id, profile_json, redacted_count, updated_at)
+    VALUES (${sessionId}, ${JSON.stringify(profile)}::jsonb, ${redactedCount}, NOW())
+    ON CONFLICT (session_id)
+    DO UPDATE SET
+      profile_json = EXCLUDED.profile_json,
+      redacted_count = EXCLUDED.redacted_count,
+      updated_at = NOW()
+    RETURNING updated_at
+  `) as Array<Record<string, unknown>>;
+
+  return {
+    profile,
+    redactedCount,
+    updatedAt: new Date(String(rows[0]?.updated_at ?? nowIso)).toISOString(),
+  };
 }
