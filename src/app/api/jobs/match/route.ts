@@ -5,6 +5,7 @@ import {
   createConversationForSession,
   getConversationWithMessages,
   getSessionResumeProfile,
+  recordAnalyticsEvent,
 } from "@/server/db/chatRepo";
 import { isConfiguredValue } from "@/server/env";
 import {
@@ -123,6 +124,11 @@ export async function POST(req: NextRequest) {
     };
 
     const rankedJobs: ScoredJob[] = rankJobsForProfile(collectedJobs, scoringProfile);
+    await recordAnalyticsEvent(session.sessionId, "jobs_matched", {
+      count: rankedJobs.length,
+      usedKeyword: Boolean(keyword),
+      usedResume: Boolean(savedProfile),
+    });
 
     let conversationId = parsed.data.conversationId;
     let assistantMessage = null;

@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { saveSessionResumeProfile } from "@/server/db/chatRepo";
+import {
+  recordAnalyticsEvent,
+  saveSessionResumeProfile,
+} from "@/server/db/chatRepo";
 import {
   checkSessionAndIpRateLimit,
   getClientIp,
@@ -81,6 +84,10 @@ export async function POST(req: NextRequest) {
       profile,
       redaction.redactedCount,
     );
+    await recordAnalyticsEvent(session.sessionId, "resume_uploaded", {
+      format: parsed.format,
+      skillCount: profile.skills.length,
+    });
 
     const res = NextResponse.json({
       ok: true,

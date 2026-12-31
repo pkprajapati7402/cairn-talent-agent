@@ -60,6 +60,9 @@ export interface ClientMessage {
     totalTokens: number;
   } | null;
   latencyMs?: number | null;
+  feedbackValue?: "happy" | "neutral" | "not_happy" | null;
+  feedbackThumb?: "up" | "down" | null;
+  feedbackRating?: number | null;
   createdAt: string;
 }
 

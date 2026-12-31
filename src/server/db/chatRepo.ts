@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { ScoredJob } from "@/server/jobs/scoring";
+import { setDefaultTraceSink, type LlmTraceRecord } from "@/server/llm/client";
 import type { ResumeProfile } from "@/server/resume/profile";
 import { getSql, isDatabaseConfigured } from "./index";
 
@@ -56,16 +57,26 @@ export interface ConversationRecord {
   title: string;
   questionCategory?: string | null;
   userSentiment?: SentimentLabel | null;
+  userSentimentAt?: string | null;
   aiSentiment?: SentimentLabel | null;
+  aiSentimentConfidence?: number | null;
+  aiSentimentReason?: string | null;
+  aiEvaluatedAt?: string | null;
   lastMessagePreview?: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-interface MemoryStore {
+export interface StoredTraceRecord extends LlmTraceRecord {
+  id: string;
+  createdAt: string;
+}
+
+export interface MemoryStore {
   conversations: Map<string, ConversationRecord>;
   messages: Map<string, ChatMessageRecord[]>;
   profiles: Map<string, { profile: ResumeProfile; redactedCount: number; updatedAt: string }>;
+  traces: StoredTraceRecord[];
   gaps: Array<{
     id: string;
     conversationId: string | null;
@@ -88,12 +99,13 @@ const globalForMemory = globalThis as unknown as {
   __cairnMemoryStore?: MemoryStore;
 };
 
-function getMemoryStore(): MemoryStore {
+export function getMemoryStore(): MemoryStore {
   if (!globalForMemory.__cairnMemoryStore) {
     globalForMemory.__cairnMemoryStore = {
       conversations: new Map(),
       messages: new Map(),
       profiles: new Map(),
+      traces: [],
       gaps: [],
       events: [],
     };
@@ -536,4 +548,191 @@ export async function saveSessionResumeProfile(
     redactedCount,
     updatedAt: new Date(String(rows[0]?.updated_at ?? nowIso)).toISOString(),
   };
+}
+
+export async function persistLlmTrace(trace: LlmTraceRecord): Promise<void> {
+  if (!isDatabaseConfigured()) {
+    getMemoryStore().traces.push({
+      ...trace,
+      id: crypto.randomUUID(),
+      createdAt: new Date().toISOString(),
+    });
+    return;
+  }
+
+  const sql = getSql();
+  await sql`
+    INSERT INTO llm_traces (
+      conversation_id,
+      message_id,
+      stage,
+      model,
+      input_tokens,
+      output_tokens,
+      thoughts_tokens,
+      total_tokens,
+      estimated_cost_usd,
+      latency_ms,
+      status,
+      error_code
+    ) VALUES (
+      ${trace.conversationId ?? null}::uuid,
+      ${trace.messageId ?? null}::uuid,
+      ${trace.stage},
+      ${trace.model},
+      ${trace.inputTokens},
+      ${trace.outputTokens},
+      ${trace.thoughtsTokens},
+      ${trace.totalTokens},
+      ${trace.estimatedCostUsd},
+      ${trace.latencyMs},
+      ${trace.status},
+      ${trace.errorCode ?? null}
+    )
+  `;
+}
+
+setDefaultTraceSink(persistLlmTrace);
+
+export async function recordAnalyticsEvent(
+  sessionId: string,
+  eventType: string,
+  metadata: Record<string, unknown> = {},
+): Promise<void> {
+  if (!isDatabaseConfigured()) {
+    getMemoryStore().events.push({
+      id: crypto.randomUUID(),
+      sessionId,
+      eventType,
+      metadata,
+      createdAt: new Date().toISOString(),
+    });
+    return;
+  }
+
+  const sql = getSql();
+  await sql`
+    INSERT INTO analytics_events (session_id, event_type, metadata)
+    VALUES (${sessionId}, ${eventType}, ${JSON.stringify(metadata)}::jsonb)
+  `;
+}
+
+export async function saveHumanFeedback(params: {
+  sessionId: string;
+  conversationId: string;
+  messageId?: string;
+  sentiment: SentimentLabel;
+  thumb?: "up" | "down";
+  rating?: number;
+}): Promise<{ ok: boolean }> {
+  const nowIso = new Date().toISOString();
+
+  if (!isDatabaseConfigured()) {
+    const store = getMemoryStore();
+    const conv = store.conversations.get(params.conversationId);
+    if (!conv || conv.sessionId !== params.sessionId) {
+      throw new Error("Conversation not found for session");
+    }
+    // Strictly update ONLY Human Provided columns — never touch aiSentiment
+    conv.userSentiment = params.sentiment;
+    conv.userSentimentAt = nowIso;
+    conv.updatedAt = nowIso;
+
+    if (params.messageId) {
+      const msgs = store.messages.get(params.conversationId) ?? [];
+      const target = msgs.find((m) => m.id === params.messageId);
+      if (target) {
+        target.feedbackValue = params.sentiment;
+        if (params.thumb !== undefined) target.feedbackThumb = params.thumb;
+        if (params.rating !== undefined) target.feedbackRating = params.rating;
+      }
+    }
+    return { ok: true };
+  }
+
+  const sql = getSql();
+  const updated = (await sql`
+    UPDATE conversations
+    SET
+      user_sentiment = ${params.sentiment},
+      user_sentiment_at = NOW(),
+      updated_at = NOW()
+    WHERE id = ${params.conversationId}::uuid AND session_id = ${params.sessionId}
+    RETURNING id
+  `) as Array<Record<string, unknown>>;
+
+  if (updated.length === 0) {
+    throw new Error("Conversation not found for session");
+  }
+
+  if (params.messageId) {
+    await sql`
+      UPDATE messages
+      SET
+        feedback_value = ${params.sentiment},
+        feedback_thumb = COALESCE(${params.thumb ?? null}, feedback_thumb),
+        feedback_rating = COALESCE(${params.rating ?? null}::smallint, feedback_rating),
+        feedback_at = NOW()
+      WHERE id = ${params.messageId}::uuid AND conversation_id = ${params.conversationId}::uuid
+    `;
+  }
+
+  return { ok: true };
+}
+
+export async function saveAiConversationSentiment(params: {
+  conversationId: string;
+  aiSentiment: SentimentLabel;
+  confidence: number;
+  reason: string;
+}): Promise<void> {
+  const nowIso = new Date().toISOString();
+  if (!isDatabaseConfigured()) {
+    const conv = getMemoryStore().conversations.get(params.conversationId);
+    if (!conv) return;
+    // Strictly update ONLY AI Evaluated columns — never touch userSentiment
+    conv.aiSentiment = params.aiSentiment;
+    conv.aiSentimentConfidence = params.confidence;
+    conv.aiSentimentReason = params.reason;
+    conv.aiEvaluatedAt = nowIso;
+    return;
+  }
+
+  const sql = getSql();
+  await sql`
+    UPDATE conversations
+    SET
+      ai_sentiment = ${params.aiSentiment},
+      ai_sentiment_confidence = ${params.confidence},
+      ai_sentiment_reason = ${params.reason},
+      ai_evaluated_at = NOW()
+    WHERE id = ${params.conversationId}::uuid
+  `;
+}
+
+export async function listUnevaluatedConversationsForAdmin(
+  limit = 20,
+): Promise<Array<{ id: string; sessionId: string }>> {
+  if (!isDatabaseConfigured()) {
+    const store = getMemoryStore();
+    return Array.from(store.conversations.values())
+      .filter((c) => !c.aiSentiment && (store.messages.get(c.id)?.length ?? 0) > 0)
+      .slice(0, limit)
+      .map((c) => ({ id: c.id, sessionId: c.sessionId }));
+  }
+
+  const sql = getSql();
+  const rows = (await sql`
+    SELECT c.id, c.session_id
+    FROM conversations c
+    WHERE c.ai_sentiment IS NULL
+      AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id)
+    ORDER BY c.updated_at DESC
+    LIMIT ${limit}
+  `) as Array<Record<string, unknown>>;
+
+  return rows.map((r) => ({
+    id: String(r.id),
+    sessionId: String(r.session_id),
+  }));
 }

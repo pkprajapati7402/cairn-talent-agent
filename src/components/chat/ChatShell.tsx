@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { Button, Modal } from "@heroui/react";
-import { ChatBubble } from "./ChatBubble";
+import { ChatBubble, type FeedbackSelection } from "./ChatBubble";
 import { MessageInfoModal } from "./MessageInfoModal";
 import { ResumeProfileModal } from "./ResumeProfileModal";
 import type {
@@ -191,12 +192,68 @@ export function ChatShell() {
     setShowScrollToLatest(distanceFromBottom > 120);
   };
 
+  const finishConversation = useCallback((convId: string | null) => {
+    if (!convId) return;
+    void fetch(`/api/conversations/${convId}/finish`, { method: "POST" }).catch(
+      () => {},
+    );
+  }, []);
+
   const handleNewChat = () => {
+    if (activeId && messages.length >= 2) {
+      finishConversation(activeId);
+    }
     setErrorState(null);
     setActiveId(null);
     setMessages([]);
     setMessagesLoading(false);
     setMobilePane("chat");
+  };
+
+  const handleFeedback = async (
+    msg: ClientMessage,
+    feedback: FeedbackSelection,
+  ) => {
+    const derivedSentiment =
+      feedback.sentiment ??
+      (feedback.thumb === "up"
+        ? "happy"
+        : feedback.thumb === "down"
+          ? "not_happy"
+          : feedback.rating !== undefined
+            ? feedback.rating >= 4
+              ? "happy"
+              : feedback.rating === 3
+                ? "neutral"
+                : "not_happy"
+            : undefined);
+
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === msg.id
+          ? {
+              ...m,
+              feedbackValue: derivedSentiment ?? m.feedbackValue,
+              feedbackThumb: feedback.thumb ?? m.feedbackThumb,
+              feedbackRating: feedback.rating ?? m.feedbackRating,
+            }
+          : m,
+      ),
+    );
+
+    try {
+      await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          conversationId: msg.conversationId,
+          messageId: msg.id,
+          ...feedback,
+        }),
+      });
+    } catch {
+      // Non-fatal; UI already indicates attempt
+    }
   };
 
   const sendMessageText = async (textToSend: string) => {
@@ -556,9 +613,12 @@ export function ChatShell() {
         </div>
 
         <div className="flex items-center justify-between border-t border-[var(--cairn-border)] px-3 py-2.5 text-xs">
-          <span className="text-[var(--cairn-text-muted)]">
-            Grounded in Alumnx KB
-          </span>
+          <Link
+            href="/admin"
+            className="rounded px-2 py-1 font-medium text-[var(--cairn-header)] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] dark:text-[var(--cairn-accent)] dark:hover:bg-white/10"
+          >
+            Admin Dashboard
+          </Link>
           <button
             type="button"
             onClick={() => setDeleteDialogOpen(true)}
@@ -601,6 +661,15 @@ export function ChatShell() {
           </div>
 
           <div className="flex items-center gap-1.5">
+            {activeId && messages.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => finishConversation(activeId)}
+                className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium hover:bg-white/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                End chat
+              </button>
+            )}
             {resumeProfile && (
               <button
                 type="button"
@@ -753,6 +822,7 @@ export function ChatShell() {
                       message={msg}
                       isFirstInGroup={isFirstInGroup}
                       onInspectInfo={(m) => setInfoMessage(m)}
+                      onFeedback={(m, fb) => void handleFeedback(m, fb)}
                     />
                   </React.Fragment>
                 );

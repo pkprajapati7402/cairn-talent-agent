@@ -4,6 +4,7 @@ import { runChatTurn } from "@/server/agent/chatAgent";
 import {
   createConversationForSession,
   getConversationWithMessages,
+  recordAnalyticsEvent,
 } from "@/server/db/chatRepo";
 import {
   checkSessionAndIpRateLimit,
@@ -85,6 +86,12 @@ export async function POST(req: NextRequest) {
     sessionId: session.sessionId,
     conversationId,
     message: parsed.data.message,
+  });
+
+  await recordAnalyticsEvent(session.sessionId, "chat_sent", {
+    category: result.questionCategory,
+    route: result.assistantMessage.routeTaken ?? "unknown",
+    abstained: result.abstained,
   });
 
   const res = NextResponse.json({

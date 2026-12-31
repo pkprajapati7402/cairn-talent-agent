@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { JobCards } from "./JobCards";
 import { SafeMessageText } from "./SafeMessageText";
 import type { ClientMessage, ClientMessageStatus } from "./types";
@@ -57,18 +58,27 @@ function StatusTicks({ status }: { status: ClientMessageStatus }) {
   );
 }
 
+export interface FeedbackSelection {
+  sentiment?: "happy" | "neutral" | "not_happy";
+  thumb?: "up" | "down";
+  rating?: number;
+}
+
 interface ChatBubbleProps {
   message: ClientMessage;
   isFirstInGroup: boolean;
   onInspectInfo?: (message: ClientMessage) => void;
+  onFeedback?: (message: ClientMessage, feedback: FeedbackSelection) => void;
 }
 
 export function ChatBubble({
   message,
   isFirstInGroup,
   onInspectInfo,
+  onFeedback,
 }: ChatBubbleProps) {
   const isUser = message.role === "user";
+  const [showRatings, setShowRatings] = useState(false);
 
   return (
     <div
@@ -102,7 +112,7 @@ export function ChatBubble({
           <JobCards jobs={message.jobs} />
         )}
 
-        <div className="mt-1 flex items-center justify-end gap-1.5">
+        <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1">
           {!isUser && onInspectInfo && (
             <button
               type="button"
@@ -117,11 +127,99 @@ export function ChatBubble({
               <span>Info</span>
             </button>
           )}
+
+          {!isUser && onFeedback && (
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => onFeedback(message, { thumb: "up", sentiment: "happy" })}
+                aria-label="Thumbs up"
+                title="Helpful (Happy)"
+                className={`rounded px-1.5 py-0.5 text-[11px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] ${
+                  message.feedbackThumb === "up"
+                    ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                    : "text-[var(--cairn-text-muted)] hover:bg-black/5 dark:hover:bg-white/10"
+                }`}
+              >
+                👍
+              </button>
+              <button
+                type="button"
+                onClick={() => onFeedback(message, { thumb: "down", sentiment: "not_happy" })}
+                aria-label="Thumbs down"
+                title="Not helpful (Not happy)"
+                className={`rounded px-1.5 py-0.5 text-[11px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] ${
+                  message.feedbackThumb === "down"
+                    ? "bg-red-500/20 text-red-700 dark:text-red-300"
+                    : "text-[var(--cairn-text-muted)] hover:bg-black/5 dark:hover:bg-white/10"
+                }`}
+              >
+                👎
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowRatings((v) => !v)}
+                aria-label="Rate response"
+                className={`rounded px-1.5 py-0.5 text-[11px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] ${
+                  message.feedbackValue || message.feedbackRating
+                    ? "bg-[var(--cairn-accent)]/15 font-medium text-[var(--cairn-header)] dark:text-[var(--cairn-accent)]"
+                    : "text-[var(--cairn-text-muted)] hover:bg-black/5 dark:hover:bg-white/10"
+                }`}
+              >
+                {message.feedbackRating ? `${message.feedbackRating}★` : "Rate"}
+              </button>
+            </div>
+          )}
+
           <span className="text-[11px] leading-none text-[var(--cairn-text-muted)]">
             {formatTime(message.createdAt)}
           </span>
           {isUser && <StatusTicks status={message.status} />}
         </div>
+
+        {!isUser && onFeedback && showRatings && (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--cairn-border)] pt-2 text-[11px]">
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  { id: "happy", label: "Happy" },
+                  { id: "neutral", label: "Neutral" },
+                  { id: "not_happy", label: "Not happy" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onFeedback(message, { sentiment: opt.id })}
+                  className={`rounded-full px-2 py-0.5 font-medium transition-colors ${
+                    message.feedbackValue === opt.id
+                      ? "bg-[var(--cairn-accent)] text-white"
+                      : "border border-[var(--cairn-border)] hover:border-[var(--cairn-accent)]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-0.5" aria-label="Star rating">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  onClick={() => onFeedback(message, { rating: star })}
+                  aria-label={`Rate ${star} out of 5`}
+                  className={`px-0.5 text-sm ${
+                    (message.feedbackRating ?? 0) >= star
+                      ? "text-amber-500"
+                      : "text-[var(--cairn-text-muted)] opacity-50 hover:opacity-100"
+                  }`}
+                >
+                  ★
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

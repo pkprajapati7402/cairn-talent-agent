@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { saveSessionResumeProfile } from "@/server/db/chatRepo";
+import {
+  recordAnalyticsEvent,
+  saveSessionResumeProfile,
+} from "@/server/db/chatRepo";
 import { isSameOriginWrite } from "@/server/guard/rateLimit";
 import { attachSessionCookie, resolveSession } from "@/server/guard/session";
 import {
@@ -24,6 +27,9 @@ export async function POST(req: NextRequest) {
     profile,
     redaction.redactedCount,
   );
+  await recordAnalyticsEvent(session.sessionId, "sample_resume_loaded", {
+    skillCount: profile.skills.length,
+  });
 
   const res = NextResponse.json({
     ok: true,
