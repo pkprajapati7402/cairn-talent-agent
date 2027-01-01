@@ -151,9 +151,7 @@ export async function POST(req: NextRequest) {
 
       const summaryText =
         rankedJobs.length > 0
-          ? `Found **${rankedJobs.length}** matching role${
-              rankedJobs.length === 1 ? "" : "s"
-            } on Alumnx Jobs, ranked by your skill and role fit:`
+          ? `Thanks for sharing your resume!\nI've analyzed your profile and found the following relevant job opportunities:`
           : "I queried Alumnx Jobs via MCP, and no matching roles were returned for that profile/keyword right now. Try broadening your skills or searching a specific keyword at https://alumnx.com/jobs.";
 
       assistantMessage = await appendChatMessage({

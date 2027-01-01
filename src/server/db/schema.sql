@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS messages (
   route_taken TEXT,
   sources_json JSONB,
   jobs_json JSONB,
+  attachment_json JSONB,
   verifier_status TEXT CHECK (verifier_status IN ('pass', 'fail', 'skipped')),
   verifier_notes TEXT,
   -- Message-level explicit human feedback (never overwritten by AI evaluation)
@@ -111,3 +112,5 @@ CREATE TABLE IF NOT EXISTS kb_addenda (
   label TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_json JSONB;

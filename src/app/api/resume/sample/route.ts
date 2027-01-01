@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import {
+  appendChatMessage,
+  createConversationForSession,
+  getConversationWithMessages,
   recordAnalyticsEvent,
   saveSessionResumeProfile,
 } from "@/server/db/chatRepo";
@@ -13,9 +17,24 @@ import { SAMPLE_FICTIONAL_RESUME_TEXT } from "@/server/resume/sampleResume";
 
 export const dynamic = "force-dynamic";
 
+const sampleBodySchema = z.object({
+  conversationId: z.uuid().optional(),
+});
+
 export async function POST(req: NextRequest) {
   if (!isSameOriginWrite(req)) {
     return NextResponse.json({ error: "Cross-origin write rejected" }, { status: 403 });
+  }
+
+  let requestedConvId: string | undefined;
+  try {
+    const raw = await req.text();
+    if (raw) {
+      const parsed = sampleBodySchema.safeParse(JSON.parse(raw));
+      if (parsed.success) requestedConvId = parsed.data.conversationId;
+    }
+  } catch {
+    // optional body
   }
 
   const session = resolveSession(req);
@@ -31,8 +50,41 @@ export async function POST(req: NextRequest) {
     skillCount: profile.skills.length,
   });
 
+  let conversationId = requestedConvId;
+  if (conversationId) {
+    const found = await getConversationWithMessages(
+      conversationId,
+      session.sessionId,
+    );
+    if (!found) conversationId = undefined;
+  }
+  if (!conversationId) {
+    const created = await createConversationForSession(
+      session.sessionId,
+      "Sample Resume Review",
+    );
+    conversationId = created.id;
+  }
+
+  const userMessage = await appendChatMessage({
+    conversationId,
+    sessionId: session.sessionId,
+    role: "user",
+    content: "Uploaded Sample_Resume.pdf",
+    status: "answered",
+    attachment: {
+      name: "Sample_Resume.pdf",
+      format: "pdf",
+      sizeBytes: SAMPLE_FICTIONAL_RESUME_TEXT.length,
+      isSample: true,
+    },
+    questionCategory: "resume_and_jobs",
+  });
+
   const res = NextResponse.json({
     ok: true,
+    conversationId,
+    userMessage,
     isSample: true,
     redactedCount: redaction.redactedCount,
     redactedCategories: redaction.categories,

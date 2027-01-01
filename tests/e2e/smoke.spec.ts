@@ -53,14 +53,38 @@ test.describe("Cairn E2E Smoke Test", () => {
     // Submit thumbs-up feedback
     await page.getByRole("button", { name: "Thumbs up" }).first().click();
 
-    // Start new chat and test Sample Resume modal
+    // Start new chat and test conversational resume flow (prompt -> sample attachment bubble -> follow-up)
     await page.getByRole("button", { name: "New chat" }).click();
-    await page.getByRole("button", { name: "Try a sample resume" }).click();
+    await page
+      .getByRole("button", {
+        name: /Can you review my resume and suggest relevant job opportunities\?/i,
+      })
+      .click();
+    await expect(
+      page.getByText(/upload your resume in PDF or Word/i),
+    ).toBeVisible({ timeout: 15_000 });
+
+    await page
+      .getByRole("button", { name: "Try sample resume" })
+      .first()
+      .click();
     await expect(
       page.getByRole("heading", { name: /Sample Resume Profile/i }),
     ).toBeVisible();
     await expect(page.getByText(/personal items? redacted/i)).toBeVisible();
     await page.getByRole("button", { name: "Close" }).click();
+
+    await expect(
+      page.getByText("Sample_Resume.pdf", { exact: true }),
+    ).toBeVisible();
+
+    await page
+      .getByLabel("Type a message")
+      .fill("Can you also share the key skills I should highlight for these roles?");
+    await page.getByRole("button", { name: "Send message" }).click();
+    await expect(
+      page.getByText(/you can highlight:/i),
+    ).toBeVisible({ timeout: 15_000 });
   });
 
   test("mobile 360px layout renders cleanly with back navigation", async ({

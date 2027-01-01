@@ -27,6 +27,13 @@ export interface MessageTraceSummary {
   latencyMs: number;
 }
 
+export interface MessageAttachment {
+  name: string;
+  format: "pdf" | "docx";
+  sizeBytes: number;
+  isSample?: boolean;
+}
+
 export interface ChatMessageRecord {
   id: string;
   conversationId: string;
@@ -36,6 +43,7 @@ export interface ChatMessageRecord {
   routeTaken?: string | null;
   sources?: SourceCitation[] | null;
   jobs?: ScoredJob[] | null;
+  attachment?: MessageAttachment | null;
   verifierStatus?: "pass" | "fail" | "skipped" | null;
   verifierNotes?: string | null;
   tokensUsed?: {
@@ -255,6 +263,7 @@ export async function getConversationWithMessages(
       m.route_taken,
       m.sources_json,
       m.jobs_json,
+      m.attachment_json,
       m.verifier_status,
       m.verifier_notes,
       m.feedback_value,
@@ -295,6 +304,10 @@ export async function getConversationWithMessages(
         ? (m.sources_json as SourceCitation[])
         : null,
       jobs: Array.isArray(m.jobs_json) ? (m.jobs_json as ScoredJob[]) : null,
+      attachment:
+        m.attachment_json && typeof m.attachment_json === "object"
+          ? (m.attachment_json as MessageAttachment)
+          : null,
       verifierStatus: (m.verifier_status as "pass" | "fail" | "skipped" | null) ?? null,
       verifierNotes: m.verifier_notes ? String(m.verifier_notes) : null,
       tokensUsed: {
@@ -322,6 +335,7 @@ export async function appendChatMessage(params: {
   routeTaken?: string;
   sources?: SourceCitation[];
   jobs?: ScoredJob[];
+  attachment?: MessageAttachment;
   verifierStatus?: "pass" | "fail" | "skipped";
   verifierNotes?: string;
   tokensUsed?: {
@@ -363,6 +377,7 @@ export async function appendChatMessage(params: {
       routeTaken: params.routeTaken ?? null,
       sources: params.sources ?? null,
       jobs: params.jobs ?? null,
+      attachment: params.attachment ?? null,
       verifierStatus: params.verifierStatus ?? null,
       verifierNotes: params.verifierNotes ?? null,
       tokensUsed: params.tokensUsed ?? null,
@@ -386,6 +401,7 @@ export async function appendChatMessage(params: {
       route_taken,
       sources_json,
       jobs_json,
+      attachment_json,
       verifier_status,
       verifier_notes
     ) VALUES (
@@ -397,6 +413,7 @@ export async function appendChatMessage(params: {
       ${params.routeTaken ?? null},
       ${params.sources ? JSON.stringify(params.sources) : null}::jsonb,
       ${params.jobs ? JSON.stringify(params.jobs) : null}::jsonb,
+      ${params.attachment ? JSON.stringify(params.attachment) : null}::jsonb,
       ${params.verifierStatus ?? null},
       ${params.verifierNotes ?? null}
     )
@@ -425,6 +442,7 @@ export async function appendChatMessage(params: {
     routeTaken: params.routeTaken ?? null,
     sources: params.sources ?? null,
     jobs: params.jobs ?? null,
+    attachment: params.attachment ?? null,
     verifierStatus: params.verifierStatus ?? null,
     verifierNotes: params.verifierNotes ?? null,
     tokensUsed: params.tokensUsed ?? null,

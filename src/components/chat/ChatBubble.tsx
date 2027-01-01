@@ -4,6 +4,7 @@ import { useState } from "react";
 import { JobCards } from "./JobCards";
 import { SafeMessageText } from "./SafeMessageText";
 import type {
+  ClientAttachment,
   ClientMessage,
   ClientMessageStatus,
   ClientResumeProfile,
@@ -13,6 +14,37 @@ function formatTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function AttachmentCard({ attachment }: { attachment: ClientAttachment }) {
+  const isPdf = attachment.format === "pdf";
+  return (
+    <div className="mb-1 flex items-center gap-2.5 rounded-lg bg-black/5 px-2.5 py-2 dark:bg-white/10">
+      <div
+        className={`flex h-9 w-8 shrink-0 items-center justify-center rounded-md text-[10px] font-bold text-white shadow-xs ${
+          isPdf ? "bg-red-600" : "bg-blue-600"
+        }`}
+      >
+        {attachment.format.toUpperCase()}
+      </div>
+      <div className="min-w-0">
+        <p className="truncate text-[13px] font-semibold leading-snug">
+          {attachment.name}
+        </p>
+        <p className="text-[11px] text-[var(--cairn-text-muted)]">
+          {formatFileSize(attachment.sizeBytes)}
+          {attachment.isSample ? " · Fictional sample" : ""}
+        </p>
+      </div>
+    </div>
+  );
 }
 
 function StatusTicks({ status }: { status: ClientMessageStatus }) {
@@ -78,6 +110,8 @@ interface ChatBubbleProps {
     eventType: "gap_viewed" | "programme_viewed",
     metadata?: Record<string, unknown>,
   ) => void;
+  onOpenAttachments?: () => void;
+  onTrySampleResume?: () => void;
 }
 
 export function ChatBubble({
@@ -87,6 +121,8 @@ export function ChatBubble({
   onInspectInfo,
   onFeedback,
   onTrackEvent,
+  onOpenAttachments,
+  onTrySampleResume,
 }: ChatBubbleProps) {
   const isUser = message.role === "user";
   const [showRatings, setShowRatings] = useState(false);
@@ -104,7 +140,34 @@ export function ChatBubble({
             : `bg-[var(--cairn-incoming)] ${isFirstInGroup ? "rounded-tl-none cairn-tail-left" : ""}`
         }`}
       >
-        <SafeMessageText text={message.content} />
+        {message.attachment ? (
+          <AttachmentCard attachment={message.attachment} />
+        ) : (
+          <SafeMessageText text={message.content} />
+        )}
+
+        {!isUser && message.routeTaken === "resume_prompt" && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {onOpenAttachments && (
+              <button
+                type="button"
+                onClick={onOpenAttachments}
+                className="rounded-full bg-[var(--cairn-accent)] px-3 py-1 text-[11px] font-semibold text-white hover:brightness-95"
+              >
+                Upload PDF / DOCX
+              </button>
+            )}
+            {onTrySampleResume && (
+              <button
+                type="button"
+                onClick={onTrySampleResume}
+                className="rounded-full border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-3 py-1 text-[11px] font-medium hover:border-[var(--cairn-accent)]"
+              >
+                Try sample resume
+              </button>
+            )}
+          </div>
+        )}
 
         {!isUser && message.jobs && message.jobs.length > 0 && (
           <JobCards

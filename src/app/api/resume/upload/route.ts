@@ -1,5 +1,10 @@
+import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import {
+  appendChatMessage,
+  createConversationForSession,
+  getConversationWithMessages,
   recordAnalyticsEvent,
   saveSessionResumeProfile,
 } from "@/server/db/chatRepo";
@@ -50,6 +55,12 @@ export async function POST(req: NextRequest) {
   }
 
   const file = formData.get("file");
+  const rawConvId = formData.get("conversationId");
+  const requestedConvId =
+    typeof rawConvId === "string" && z.uuid().safeParse(rawConvId).success
+      ? rawConvId
+      : undefined;
+
   if (!file || !(file instanceof Blob)) {
     return NextResponse.json(
       { error: "No resume file was provided." },
@@ -89,8 +100,49 @@ export async function POST(req: NextRequest) {
       skillCount: profile.skills.length,
     });
 
+    const rawFileName =
+      "name" in file && typeof file.name === "string"
+        ? path.basename(file.name)
+        : `Resume.${parsed.format}`;
+    const safeFileName = rawFileName.includes("@")
+      ? `Resume.${parsed.format}`
+      : rawFileName.slice(0, 60);
+
+    let conversationId = requestedConvId;
+    if (conversationId) {
+      const found = await getConversationWithMessages(
+        conversationId,
+        session.sessionId,
+      );
+      if (!found) conversationId = undefined;
+    }
+    if (!conversationId) {
+      const created = await createConversationForSession(
+        session.sessionId,
+        `Resume: ${safeFileName}`,
+      );
+      conversationId = created.id;
+    }
+
+    const userMessage = await appendChatMessage({
+      conversationId,
+      sessionId: session.sessionId,
+      role: "user",
+      content: `Uploaded ${safeFileName}`,
+      status: "answered",
+      attachment: {
+        name: safeFileName,
+        format: parsed.format,
+        sizeBytes: parsed.byteSize,
+        isSample: false,
+      },
+      questionCategory: "resume_and_jobs",
+    });
+
     const res = NextResponse.json({
       ok: true,
+      conversationId,
+      userMessage,
       format: parsed.format,
       pageCount: parsed.pageCount ?? null,
       redactedCount: redaction.redactedCount,

@@ -34,6 +34,7 @@ export function JobCards({
   ) => void;
 }) {
   const [whatIfSkills, setWhatIfSkills] = useState<string[]>([]);
+  const [expandedJobId, setExpandedJobId] = useState<string | null>(null);
   const [selectedGapSkill, setSelectedGapSkill] = useState<string | null>(null);
   const [programmeMatches, setProgrammeMatches] = useState<
     Record<string, SkillProgrammeMatch | null>
@@ -119,8 +120,92 @@ export function JobCards({
 
   return (
     <div className="mt-2.5 space-y-2.5">
+      {/* Screenshot-style grouped WhatsApp Job List Card */}
+      <div className="overflow-hidden rounded-xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] divide-y divide-[var(--cairn-border)]">
+        {displayedJobs.map((job) => {
+          const isExpanded = expandedJobId === job.id;
+          return (
+            <article key={`${job.id}-${job.url}`} className="p-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--cairn-canvas)] text-[var(--cairn-text-muted)]">
+                    <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6">
+                      <rect x="2.5" y="6" width="15" height="10.5" rx="2" />
+                      <path d="M7 6V4.5A1.5 1.5 0 018.5 3h3A1.5 1.5 0 0113 4.5V6" />
+                      <path d="M2.5 10.5h15" />
+                    </svg>
+                  </div>
+                  <div className="min-w-0">
+                    <h4 className="truncate text-[13px] font-semibold text-blue-700 dark:text-sky-400">
+                      {job.title}
+                    </h4>
+                    <p className="truncate text-[11px] text-[var(--cairn-text-muted)]">
+                      {job.company} · {job.location} ·{" "}
+                      <span className="font-semibold text-[var(--cairn-header)] dark:text-[var(--cairn-accent)]">
+                        {job.score}% fit{whatIfSkills.length > 0 ? " (sim)" : ""}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  {isSafePortalHref(job.url) && (
+                    <a
+                      href={job.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-0.5 text-[11.5px] font-semibold text-blue-700 hover:underline dark:text-sky-400"
+                    >
+                      <span>View Job</span>
+                      <span aria-hidden="true">↗</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-1.5 flex items-center justify-between gap-2 pl-10">
+                <p className="truncate text-[11px] text-[var(--cairn-text-muted)]">
+                  {job.explanation}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setExpandedJobId(isExpanded ? null : job.id)}
+                  className="shrink-0 text-[10.5px] font-medium text-[var(--cairn-accent)] hover:underline"
+                >
+                  {isExpanded ? "Hide skills" : "Skills"}
+                </button>
+              </div>
+
+              {isExpanded && (
+                <div className="mt-2 flex flex-wrap gap-1 pl-10">
+                  {job.matchedSkills.slice(0, 6).map((skill) => (
+                    <span
+                      key={`m-${skill}`}
+                      className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-800 dark:text-emerald-300"
+                    >
+                      ✓ {skill}
+                    </span>
+                  ))}
+                  {job.missingSkills.slice(0, 5).map((skill) => (
+                    <button
+                      key={`g-${skill}`}
+                      type="button"
+                      onClick={() => void inspectSkillGap(skill)}
+                      title="Check if an Alumnx programme covers this skill"
+                      className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-800 underline decoration-dotted hover:bg-amber-500/25 dark:text-amber-300"
+                    >
+                      + {skill} (Alumnx?)
+                    </button>
+                  ))}
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </div>
+
       {missingSkillPool.length > 0 && (
-        <div className="rounded-xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-2.5 text-[11px]">
+        <div className="rounded-xl border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] p-2.5 text-[11px]">
           <div className="flex flex-wrap items-center justify-between gap-1">
             <span className="font-semibold">
               What if I learn… (instant browser simulation)
@@ -131,7 +216,7 @@ export function JobCards({
                 onClick={() => setWhatIfSkills([])}
                 className="text-[var(--cairn-accent)] underline"
               >
-                Reset simulation
+                Reset
               </button>
             )}
           </div>
@@ -146,10 +231,10 @@ export function JobCards({
                   className={`rounded-full px-2.5 py-0.5 font-medium transition-colors ${
                     active
                       ? "bg-[var(--cairn-accent)] text-white"
-                      : "border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] hover:border-[var(--cairn-accent)]"
+                      : "border border-[var(--cairn-border)] bg-[var(--cairn-surface)] hover:border-[var(--cairn-accent)]"
                   }`}
                 >
-                  {active ? `✓ Simulated: ${skill}` : `+ Learn ${skill}`}
+                  {active ? `✓ ${skill}` : `+ ${skill}`}
                 </button>
               );
             })}
@@ -161,71 +246,6 @@ export function JobCards({
           )}
         </div>
       )}
-
-      {displayedJobs.map((job) => (
-        <article
-          key={`${job.id}-${job.url}`}
-          className="rounded-xl border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] p-3 text-xs"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <h4 className="text-[13px] font-semibold leading-snug">
-                {job.title}
-              </h4>
-              <p className="text-[11px] text-[var(--cairn-text-muted)]">
-                {job.company} · {job.location}
-              </p>
-            </div>
-            <span className="shrink-0 rounded-full bg-[var(--cairn-accent)] px-2 py-0.5 text-[11px] font-semibold text-white">
-              {job.score}% fit{whatIfSkills.length > 0 ? " (sim)" : ""}
-            </span>
-          </div>
-
-          <p className="mt-1.5 text-[11px] text-[var(--cairn-text-muted)]">
-            {job.explanation}
-          </p>
-
-          {(job.matchedSkills.length > 0 || job.missingSkills.length > 0) && (
-            <div className="mt-2 flex flex-wrap gap-1">
-              {job.matchedSkills.slice(0, 5).map((skill) => (
-                <span
-                  key={`m-${skill}`}
-                  className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-800 dark:text-emerald-300"
-                >
-                  ✓ {skill}
-                </span>
-              ))}
-              {job.missingSkills.slice(0, 4).map((skill) => (
-                <button
-                  key={`g-${skill}`}
-                  type="button"
-                  onClick={() => void inspectSkillGap(skill)}
-                  title="Check if an Alumnx programme covers this skill"
-                  className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-800 underline decoration-dotted hover:bg-amber-500/25 dark:text-amber-300"
-                >
-                  + {skill} (Alumnx?)
-                </button>
-              ))}
-            </div>
-          )}
-
-          {isSafePortalHref(job.url) && (
-            <div className="mt-2.5 flex items-center justify-between border-t border-[var(--cairn-border)] pt-2">
-              <span className="text-[10px] uppercase tracking-wide text-[var(--cairn-text-muted)]">
-                {job.experienceFit} fit
-              </span>
-              <a
-                href={job.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-[var(--cairn-header)] underline underline-offset-2 hover:opacity-80 dark:text-[var(--cairn-accent)]"
-              >
-                Open on Alumnx Jobs →
-              </a>
-            </div>
-          )}
-        </article>
-      ))}
 
       {selectedGapSkill && (
         <div className="rounded-xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-3 text-[11px]">

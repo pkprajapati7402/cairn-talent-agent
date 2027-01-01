@@ -42,6 +42,13 @@ export interface ClientResumeProfile {
   isSample?: boolean;
 }
 
+export interface ClientAttachment {
+  name: string;
+  format: "pdf" | "docx";
+  sizeBytes: number;
+  isSample?: boolean;
+}
+
 export interface ClientMessage {
   id: string;
   conversationId: string;
@@ -51,6 +58,7 @@ export interface ClientMessage {
   routeTaken?: string | null;
   sources?: ClientSourceCitation[] | null;
   jobs?: ClientScoredJob[] | null;
+  attachment?: ClientAttachment | null;
   verifierStatus?: "pass" | "fail" | "skipped" | null;
   verifierNotes?: string | null;
   tokensUsed?: {

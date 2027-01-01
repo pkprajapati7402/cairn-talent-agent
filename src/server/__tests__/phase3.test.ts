@@ -396,4 +396,39 @@ describe("Phase 3: pure job scoring and chat tool integration", () => {
     expect(result.assistantMessage.jobs).toHaveLength(1);
     expect(result.assistantMessage.jobs?.[0]?.score).toBeGreaterThan(70);
   });
+
+  it("guides user through conversational resume upload prompt -> profile -> key skills follow-up", async () => {
+    resetMemoryStoreForTests();
+    clearAnswerCache();
+
+    const conv = await createConversationForSession("sess-flow-1");
+
+    // 1. User asks to review resume before uploading any resume
+    const promptTurn = await runChatTurn({
+      sessionId: "sess-flow-1",
+      conversationId: conv.id,
+      message: "Can you review my resume and suggest relevant job opportunities?",
+    });
+    expect(promptTurn.assistantMessage.routeTaken).toBe("resume_prompt");
+    expect(promptTurn.assistantMessage.content.toLowerCase()).toContain(
+      "upload your resume in pdf or word",
+    );
+
+    // 2. User uploads/loads redacted profile
+    const profile = extractResumeProfileDeterministic(
+      redactResumeText(SAMPLE_FICTIONAL_RESUME_TEXT).redactedText,
+      true,
+    );
+    await saveSessionResumeProfile("sess-flow-1", profile, 5);
+
+    // 3. User asks follow-up about key skills to highlight (works even in deterministic advisor mode)
+    const followupTurn = await runChatTurn({
+      sessionId: "sess-flow-1",
+      conversationId: conv.id,
+      message: "Can you also share the key skills I should highlight for these roles?",
+    });
+    expect(followupTurn.assistantMessage.routeTaken).toBe("resume_advisor");
+    expect(followupTurn.assistantMessage.content).toContain("highlight");
+    expect(followupTurn.assistantMessage.content).toContain("Python");
+  });
 });

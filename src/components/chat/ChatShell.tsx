@@ -14,7 +14,7 @@ import type {
 
 const STARTER_QUESTIONS = [
   "What is the AI FDE Accelerator fee and weekly schedule?",
-  "Who founded Alumnx AI Labs and what is his background?",
+  "Can you review my resume and suggest relevant job opportunities?",
   "What are the FDE Talent Hunt prizes and deadline?",
 ];
 
@@ -390,17 +390,30 @@ export function ChatShell() {
     try {
       const formData = new FormData();
       formData.append("file", file);
+      if (activeId) {
+        formData.append("conversationId", activeId);
+      }
       const res = await fetch("/api/resume/upload", {
         method: "POST",
         body: formData,
       });
       const data = (await res.json()) as {
+        conversationId?: string;
+        userMessage?: ClientMessage;
         profile?: ClientResumeProfile;
         redactedCount?: number;
         error?: string;
       };
       if (!res.ok || !data.profile) {
         throw new Error(data.error ?? "Resume upload failed.");
+      }
+      if (data.conversationId) {
+        setActiveId(data.conversationId);
+      }
+      if (data.userMessage) {
+        setMessages((prev) => [...prev, data.userMessage!]);
+        void refreshConversations();
+        setTimeout(scrollToBottom, 40);
       }
       setResumeProfile(data.profile);
       setRedactedCount(data.redactedCount ?? 0);
@@ -421,14 +434,30 @@ export function ChatShell() {
     setErrorState(null);
     setUploadingResume(true);
     try {
-      const res = await fetch("/api/resume/sample", { method: "POST" });
+      const res = await fetch("/api/resume/sample", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(activeId ? { conversationId: activeId } : {}),
+        }),
+      });
       const data = (await res.json()) as {
+        conversationId?: string;
+        userMessage?: ClientMessage;
         profile?: ClientResumeProfile;
         redactedCount?: number;
         error?: string;
       };
       if (!res.ok || !data.profile) {
         throw new Error(data.error ?? "Could not load sample resume.");
+      }
+      if (data.conversationId) {
+        setActiveId(data.conversationId);
+      }
+      if (data.userMessage) {
+        setMessages((prev) => [...prev, data.userMessage!]);
+        void refreshConversations();
+        setTimeout(scrollToBottom, 40);
       }
       setResumeProfile(data.profile);
       setRedactedCount(data.redactedCount ?? 0);
@@ -923,6 +952,8 @@ export function ChatShell() {
                       }}
                       onFeedback={(m, fb) => void handleFeedback(m, fb)}
                       onTrackEvent={trackFunnelEvent}
+                      onOpenAttachments={() => setAttachmentSheetOpen(true)}
+                      onTrySampleResume={() => void handleTrySampleResume()}
                     />
                   </React.Fragment>
                 );

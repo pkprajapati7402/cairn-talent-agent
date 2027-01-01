@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const baseURL = process.env.BASE_URL || "http://127.0.0.1:3000";
+const baseURL = process.env.BASE_URL || "http://127.0.0.1:3100";
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -22,9 +22,9 @@ export default defineConfig({
     ? {}
     : {
         webServer: {
-          command: "npm run start -- -p 3000 -H 127.0.0.1",
-          url: "http://127.0.0.1:3000/api/health",
-          reuseExistingServer: !process.env.CI,
+          command: "npm run start -- -p 3100 -H 127.0.0.1",
+          url: "http://127.0.0.1:3100/api/health",
+          reuseExistingServer: false,
           timeout: 60_000,
         },
       }),
