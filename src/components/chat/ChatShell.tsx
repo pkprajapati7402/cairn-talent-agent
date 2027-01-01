@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Button, Modal } from "@heroui/react";
+import { CairnLogo } from "@/components/brand/CairnLogo";
 import { ChatBubble, type FeedbackSelection } from "./ChatBubble";
 import { MessageInfoModal } from "./MessageInfoModal";
 import { ResumeProfileModal } from "./ResumeProfileModal";
@@ -681,11 +682,8 @@ export function ChatShell() {
             </svg>
           </button>
 
-          <div
-            title="Alumnx AI Labs"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-xs font-extrabold text-[#5b21b6]"
-          >
-            A
+          <div title="Cairn · Alumnx AI Labs">
+            <CairnLogo size="xs" surface="white" className="rounded-full" />
           </div>
         </div>
       </nav>
@@ -793,9 +791,7 @@ export function ChatShell() {
                           : "hover:bg-[var(--cairn-elevated)]/65"
                       }`}
                     >
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-sm font-extrabold text-[#5b21b6]">
-                        A
-                      </div>
+                      <CairnLogo size="lg" surface="white" className="rounded-full" />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate text-sm font-medium text-[#e9edef]">
@@ -869,9 +865,7 @@ export function ChatShell() {
                 <path d="M15 10H5M9.5 5.5L5 10l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </button>
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-base font-extrabold text-[#5b21b6] shadow-xs">
-              A
-            </div>
+            <CairnLogo size="md" surface="white" className="rounded-full" />
             <div className="min-w-0">
               <h2 className="truncate text-[15px] font-semibold leading-tight text-white">
                 {activeConversation?.title ?? "Alumnx AI Labs Assistant"}

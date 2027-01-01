@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Button } from "@heroui/react";
+import { CairnLogo } from "@/components/brand/CairnLogo";
 
 const PILLARS = [
   {
@@ -36,9 +37,7 @@ export function HomeLanding() {
       {/* Top Bar */}
       <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4 sm:px-8">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-lg font-extrabold text-[#5b21b6] shadow-md shadow-emerald-950/50">
-            A
-          </div>
+          <CairnLogo size="md" surface="white" className="shadow-md shadow-emerald-950/50" />
           <div>
             <p className="text-sm font-bold tracking-tight text-white">Cairn</p>
             <p className="text-[11px] text-[#8696a0]">Alumnx AI Labs Assistant</p>

@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Button, Modal, Tabs } from "@heroui/react";
+import { Button, Modal } from "@heroui/react";
+import { CairnLogo } from "@/components/brand/CairnLogo";
 import type {
   AdminRedactedConversationDetail,
   DashboardAnalytics,
@@ -39,6 +40,49 @@ interface McpCheckResult {
   postJobBlocked?: boolean;
   error?: string;
 }
+
+type AdminSection = "overview" | "sentiment" | "costs" | "conversations" | "gaps";
+
+const NAV_GROUPS: Array<{
+  heading: string;
+  items: Array<{ id: AdminSection; label: string; subtitle: string }>;
+}> = [
+  {
+    heading: "Analytics",
+    items: [
+      {
+        id: "overview",
+        label: "Overview & Behaviour",
+        subtitle: "Question types, sentiment split, token trend & recent chats",
+      },
+      {
+        id: "sentiment",
+        label: "Sentiment & Feedback",
+        subtitle: "Human Provided vs. AI Evaluated columns & agreement",
+      },
+      {
+        id: "costs",
+        label: "Tokens & Cost",
+        subtitle: "Stage breakdown, latency trajectory & query traces",
+      },
+    ],
+  },
+  {
+    heading: "Operations & KB",
+    items: [
+      {
+        id: "conversations",
+        label: "Conversations",
+        subtitle: "Searchable anonymized chats & redacted transcript inspector",
+      },
+      {
+        id: "gaps",
+        label: "Gap & Conflict Desk",
+        subtitle: "KB date/fee conflicts, unanswered queries & addendum approvals",
+      },
+    ],
+  },
+];
 
 function formatUsd(val: number): string {
   return `$${val.toFixed(5)}`;
@@ -95,6 +139,49 @@ function renderSentimentBadge(
       <span className="h-2 w-2 rounded-full bg-[#ef4444]" />
       Not happy
     </span>
+  );
+}
+
+function NavIcon({ id }: { id: AdminSection }) {
+  if (id === "overview") {
+    return (
+      <svg className="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <rect x="3" y="3" width="6" height="6" rx="1.5" />
+        <rect x="11" y="3" width="6" height="6" rx="1.5" />
+        <rect x="3" y="11" width="6" height="6" rx="1.5" />
+        <rect x="11" y="11" width="6" height="6" rx="1.5" />
+      </svg>
+    );
+  }
+  if (id === "sentiment") {
+    return (
+      <svg className="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <circle cx="10" cy="10" r="7" />
+        <path d="M7.5 11.5c.8 1.2 1.7 1.7 2.5 1.7s1.7-.5 2.5-1.7" strokeLinecap="round" />
+        <circle cx="7.5" cy="8" r="0.8" fill="currentColor" stroke="none" />
+        <circle cx="12.5" cy="8" r="0.8" fill="currentColor" stroke="none" />
+      </svg>
+    );
+  }
+  if (id === "costs") {
+    return (
+      <svg className="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <path d="M3.5 15.5h13M6 12V8.5M10 12V5M14 12v-2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (id === "conversations") {
+    return (
+      <svg className="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <path d="M4 5.5a2 2 0 012-2h8a2 2 0 012 2v6a2 2 0 01-2 2H8.5L5 16.5V13.5H6a2 2 0 01-2-2v-6z" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <path d="M10 3.5l7 12.5H3L10 3.5z" strokeLinejoin="round" />
+      <path d="M10 8.5v3.2M10 13.8v.4" strokeLinecap="round" />
+    </svg>
   );
 }
 
@@ -167,6 +254,9 @@ export function AdminDashboard({
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
+
+  const [activeSection, setActiveSection] = useState<AdminSection>("overview");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const [analytics, setAnalytics] = useState<DashboardAnalytics | null>(null);
   const [loading, setLoading] = useState(initialAuthenticated);
@@ -467,6 +557,10 @@ export function AdminDashboard({
     );
   }, [analytics]);
 
+  const activeNavMeta =
+    NAV_GROUPS.flatMap((g) => g.items).find((i) => i.id === activeSection) ??
+    NAV_GROUPS[0]!.items[0]!;
+
   if (!authenticated) {
     return (
       <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-[#0e0b1f] via-[#171132] to-[#0a131c] px-4 py-12 text-white">
@@ -508,9 +602,7 @@ export function AdminDashboard({
           </div>
 
           <div className="mt-5 flex items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white text-lg font-extrabold text-[#5b21b6] shadow-md">
-              A
-            </div>
+            <CairnLogo size="lg" surface="white" />
             <div>
               <h1 className="text-xl font-bold tracking-tight text-white">
                 Cairn Analytics Dashboard
@@ -600,649 +692,763 @@ export function AdminDashboard({
       ? Math.max(0, Math.min(100, analytics.budgetGovernor.remainingPct))
       : 100;
 
-  return (
-    <div className="min-h-screen bg-[#f4f6fb] text-[#111827]">
-      {/* Alumnx Purple Brand Executive Header Banner */}
-      <header className="bg-gradient-to-r from-[#4c1d95] via-[#6d28d9] to-[#7c3aed] text-white shadow-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <div className="flex flex-wrap items-center gap-3.5">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-lg font-extrabold text-[#5b21b6] shadow-xs">
-                A
-              </div>
-              <span className="text-base font-bold tracking-tight">
-                Alumnx AI Labs
-              </span>
-            </div>
-            <span className="hidden h-7 w-px bg-white/25 sm:inline-block" />
-            <div>
-              <h1 className="text-lg font-bold leading-tight sm:text-xl">
-                Cairn Analytics &amp; Cost Dashboard
-              </h1>
-              <p className="text-xs text-violet-100/90">
-                User interactions, feedback, sentiment, token usage, and estimated cost (PII redacted)
+  const sidebarContent = (
+    <div className="flex h-full flex-col justify-between bg-white">
+      <div>
+        {/* Brand Header inside Left Sidebar */}
+        <div className="bg-gradient-to-br from-[#4c1d95] via-[#6d28d9] to-[#7c3aed] px-5 py-5 text-white">
+          <div className="flex items-center gap-3">
+            <CairnLogo size="md" surface="white" />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold tracking-tight">Cairn</p>
+              <p className="truncate text-[11px] text-violet-100/90">
+                Alumnx AI Labs Admin
               </p>
             </div>
           </div>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Categorized Vertical Navigation Tabs */}
+        <div
+          role="tablist"
+          aria-orientation="vertical"
+          aria-label="Dashboard sections"
+          className="space-y-5 px-3 py-4"
+        >
+          {NAV_GROUPS.map((group) => (
+            <div key={group.heading} className="space-y-1">
+              <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-[#9ca3af]">
+                {group.heading}
+              </p>
+              {group.items.map((item) => {
+                const selected = activeSection === item.id;
+                const badgeCount =
+                  item.id === "gaps" && analytics
+                    ? analytics.summary.openKbGaps
+                    : item.id === "conversations" && analytics
+                      ? analytics.summary.totalConversations
+                      : null;
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => {
+                      setActiveSection(item.id);
+                      setMobileNavOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7c3aed] ${
+                      selected
+                        ? "bg-[#f3e8ff] font-bold text-[#5b21b6] shadow-2xs"
+                        : "font-medium text-[#4b5563] hover:bg-[#f4f6fb] hover:text-[#111827]"
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <NavIcon id={item.id} />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {badgeCount !== null && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          selected
+                            ? "bg-[#7c3aed] text-white"
+                            : "bg-[#f3f4f6] text-[#6b7280]"
+                        }`}
+                      >
+                        {badgeCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+
+          {/* Workspace Shortcuts */}
+          <div className="space-y-1 border-t border-[#f1f5f9] pt-4">
+            <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-[#9ca3af]">
+              Workspace
+            </p>
             <Link
               href="/"
-              className="rounded-lg bg-white/12 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/20"
+              className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-[#4b5563] transition-colors hover:bg-[#f4f6fb] hover:text-[#111827]"
             >
-              Home
+              <svg className="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path d="M3 9.5L10 3.5l7 6V17a1 1 0 01-1 1h-4v-4.5H8V18H4a1 1 0 01-1-1V9.5z" strokeLinejoin="round" />
+              </svg>
+              <span>Project Home</span>
             </Link>
             <Link
               href="/chat"
-              className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#5b21b6] shadow-xs transition-colors hover:bg-violet-50"
+              className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-[#008f72] transition-colors hover:bg-emerald-50"
             >
-              Chat App
+              <svg className="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path d="M4 5.5a2 2 0 012-2h8a2 2 0 012 2v6a2 2 0 01-2 2H8.5L5 16.5V13.5H6a2 2 0 01-2-2v-6z" strokeLinejoin="round" />
+              </svg>
+              <span>Open WhatsApp Chat</span>
             </Link>
-            {analytics && (
-              <>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onPress={handleExportCsv}
-                  className="bg-white/15 text-white hover:bg-white/25"
-                >
-                  Export CSV
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onPress={handleExportJson}
-                  className="bg-white/15 text-white hover:bg-white/25"
-                >
-                  Export JSON
-                </Button>
-              </>
-            )}
-            <Button
-              size="sm"
-              variant="secondary"
-              onPress={() => void fetchAnalytics()}
-              isDisabled={loading}
-              className="bg-white/15 text-white hover:bg-white/25"
-            >
-              {loading ? "Refreshing..." : "Refresh"}
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              onPress={() => void handleLogout()}
-              className="bg-white/15 text-white hover:bg-white/25"
-            >
-              Sign out
-            </Button>
           </div>
         </div>
-      </header>
+      </div>
 
-      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
-        {loadError && (
-          <div
-            role="alert"
-            className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700"
-          >
-            {loadError}
+      {/* Sidebar Footer: Environment Status + Sign out */}
+      <div className="space-y-3 border-t border-[#e5e7eb] p-4">
+        {analytics && (
+          <div className="rounded-xl bg-[#f8f9fc] p-3 text-[11px] text-[#4b5563]">
+            <div className="flex items-center justify-between font-semibold text-[#111827]">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-[#16a34a]" />
+                {analytics.readiness.dbMode === "postgres" ? "Neon Postgres" : "Memory"}
+              </span>
+              <span className="uppercase text-[#6d28d9]">
+                {analytics.budgetGovernor.mode}
+              </span>
+            </div>
+            <p className="mt-1 truncate text-[10px] text-[#6b7280]">
+              {analytics.readiness.model}
+            </p>
           </div>
         )}
+        <Button
+          size="sm"
+          variant="secondary"
+          fullWidth
+          onPress={() => void handleLogout()}
+          className="rounded-xl border border-[#e5e7eb] bg-white font-semibold text-[#374151] hover:bg-[#f3f4f6]"
+        >
+          Sign out
+        </Button>
+      </div>
+    </div>
+  );
 
-        {loading && !analytics ? (
-          <div className="rounded-2xl border border-[#e5e7eb] bg-white p-10 text-center text-sm text-[#6b7280] shadow-xs">
-            Loading live analytics from Neon Postgres...
-          </div>
-        ) : analytics ? (
-          <>
-            {/* Row 1: 4 Executive KPI Cards */}
-            <section aria-label="Key metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {/* Total Conversations */}
-              <div className="flex items-center gap-4 rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#f3e8ff] text-[#7c3aed]">
-                  <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                    <path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z" />
-                  </svg>
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-[#6b7280]">Total Conversations</p>
-                  <div className="mt-1 flex items-baseline gap-2">
-                    <span className="text-2xl font-bold tracking-tight text-[#111827]">
-                      {analytics.summary.totalConversations.toLocaleString()}
-                    </span>
-                    <span className="text-xs font-semibold text-[#16a34a]">
-                      {analytics.summary.humanFeedbackRatePct}% rated
-                    </span>
-                  </div>
-                </div>
+  return (
+    <div className="flex min-h-screen bg-[#f4f6fb] text-[#111827]">
+      {/* Desktop Left Navigation Rail */}
+      <aside className="hidden w-[264px] shrink-0 border-r border-[#e5e7eb] bg-white lg:sticky lg:top-0 lg:block lg:h-screen lg:overflow-y-auto">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile Slide-over Left Navigation */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div
+            className="fixed inset-0 bg-black/40 backdrop-blur-xs"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="relative z-10 h-full w-[264px] max-w-[85vw] overflow-y-auto bg-white shadow-2xl">
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Top Workspace Action Header */}
+        <header className="sticky top-0 z-20 border-b border-[#e5e7eb] bg-white/95 px-4 py-3.5 backdrop-blur-xs sm:px-7">
+          <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(true)}
+                aria-label="Open navigation menu"
+                className="rounded-lg border border-[#e5e7eb] p-2 text-[#374151] hover:bg-[#f3f4f6] lg:hidden"
+              >
+                <svg className="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+                  <path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" strokeLinecap="round" />
+                </svg>
+              </button>
+              <div>
+                <h1 className="text-base font-bold tracking-tight text-[#111827] sm:text-lg">
+                  Cairn Analytics &amp; Cost Dashboard
+                </h1>
+                <p className="text-xs text-[#6b7280]">
+                  <span className="font-semibold text-[#5b21b6]">
+                    {activeNavMeta.label}
+                  </span>{" "}
+                  — {activeNavMeta.subtitle}
+                </p>
               </div>
+            </div>
 
-              {/* Total Queries / Messages */}
-              <div className="flex items-center gap-4 rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#f3e8ff] text-[#7c3aed]">
-                  <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                    <path d="M17 8h2a2 2 0 012 2v6a2 2 0 01-2 2h-2v4l-4-4H9a2 2 0 01-2-2v-1" />
-                    <path d="M3 6a2 2 0 012-2h10a2 2 0 012 2v6a2 2 0 01-2 2H9l-4 4v-4H5a2 2 0 01-2-2V6z" />
-                  </svg>
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-[#6b7280]">Total Messages</p>
-                  <div className="mt-1 flex items-baseline gap-2">
-                    <span className="text-2xl font-bold tracking-tight text-[#111827]">
-                      {analytics.summary.totalMessages.toLocaleString()}
-                    </span>
-                    <span className="text-xs font-semibold text-[#7c3aed]">
-                      {analytics.behaviour.avgMessagesPerConversation}/chat avg
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Total Tokens */}
-              <div className="flex items-center gap-4 rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#f3e8ff] text-[#7c3aed]">
-                  <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                    <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-[#6b7280]">Total Tokens</p>
-                  <div className="mt-1 flex items-baseline gap-2">
-                    <span className="text-2xl font-bold tracking-tight text-[#111827]">
-                      {formatCompactTokens(analytics.summary.totalTokens)}
-                    </span>
-                    <span className="text-xs font-semibold text-[#16a34a]">
-                      {analytics.summary.totalModelCalls} LLM calls
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Estimated Cost & Budget */}
-              <div className="flex items-center gap-4 rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#f3e8ff] text-[#7c3aed]">
-                  <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                    <path d="M12 2v20M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-[#6b7280]">Estimated Cost</p>
-                  <div className="mt-1 flex items-baseline gap-2">
-                    <span className="text-2xl font-bold tracking-tight text-[#111827]">
-                      ${analytics.summary.totalEstimatedCostUsd.toFixed(4)}
-                    </span>
-                    <span className="truncate text-[11px] font-semibold text-[#6d28d9]">
-                      {analytics.relayUsage?.remainingUsd !== null &&
-                      analytics.relayUsage?.remainingUsd !== undefined
-                        ? `$${analytics.relayUsage.remainingUsd.toFixed(3)} left`
-                        : analytics.readiness.llmMode === "google_ai_studio"
-                          ? "AI Studio Dev"
-                          : "Pending key"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {/* Operational Guardrails & Live Diagnostics Strip */}
-            <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5e7eb] bg-white px-5 py-3 text-xs shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[#4b5563]">
-                <span className="inline-flex items-center gap-1.5 font-semibold text-[#111827]">
-                  <span className="h-2 w-2 rounded-full bg-[#16a34a]" />
-                  {analytics.readiness.dbMode === "postgres" ? "Neon Postgres" : "Memory Store"}
-                </span>
-                <span>
-                  Model: <strong className="text-[#111827]">{analytics.readiness.model}</strong>
-                </span>
-                <span>
-                  Verifier Pass:{" "}
-                  <strong className="text-[#16a34a]">
-                    {analytics.guardrails.verifierPassRatePct !== null
-                      ? `${analytics.guardrails.verifierPassRatePct}%`
-                      : "—"}
-                  </strong>
-                </span>
-                <span>
-                  Zero-LLM / Cache:{" "}
-                  <strong className="text-[#6d28d9]">
-                    {analytics.guardrails.zeroLlmReplies}
-                  </strong>{" "}
-                  ({analytics.guardrails.cacheHits} cached)
-                </span>
-                <span>
-                  Open KB Gaps:{" "}
-                  <strong className="text-[#111827]">{analytics.summary.openKbGaps}</strong>
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {mcpStatus && (
-                  <span
-                    className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
-                      mcpStatus.ok
-                        ? "bg-emerald-50 text-emerald-700"
-                        : "bg-red-50 text-red-700"
-                    }`}
+            <div className="flex flex-wrap items-center gap-2">
+              {analytics && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    isDisabled={mcpChecking || !analytics.readiness.mcpConfigured}
+                    onPress={() => void handlePingMcp()}
+                    className="rounded-lg border border-[#e5e7eb] bg-[#f8f9fc] text-xs font-medium text-[#111827] hover:bg-[#eef2f6]"
                   >
-                    {mcpStatus.ok
-                      ? `MCP OK (${mcpStatus.latencyMs}ms · ${mcpStatus.discoveredTools?.join(", ")} · ${mcpStatus.blockedCount ?? 0} blocked)`
-                      : `MCP Error: ${mcpStatus.error}`}
-                  </span>
-                )}
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  isDisabled={mcpChecking || !analytics.readiness.mcpConfigured}
-                  onPress={() => void handlePingMcp()}
-                  className="rounded-lg border border-[#e5e7eb] bg-[#f8f9fc] font-medium text-[#111827] hover:bg-[#eef2f6]"
-                >
-                  {mcpChecking ? "Testing MCP..." : "Ping Live MCP"}
-                </Button>
-              </div>
-            </section>
+                    {mcpChecking ? "Testing MCP..." : "Ping Live MCP"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onPress={handleExportCsv}
+                    className="rounded-lg border border-[#e5e7eb] bg-white text-xs font-medium text-[#374151] hover:bg-[#f3f4f6]"
+                  >
+                    Export CSV
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onPress={handleExportJson}
+                    className="rounded-lg border border-[#e5e7eb] bg-white text-xs font-medium text-[#374151] hover:bg-[#f3f4f6]"
+                  >
+                    Export JSON
+                  </Button>
+                </>
+              )}
+              <Button
+                size="sm"
+                variant="primary"
+                onPress={() => void fetchAnalytics()}
+                isDisabled={loading}
+                className="rounded-lg bg-[#7c3aed] text-xs font-semibold text-white hover:bg-[#6d28d9]"
+              >
+                {loading ? "Refreshing..." : "Refresh"}
+              </Button>
+            </div>
+          </div>
+        </header>
 
-            {/* Navigation Tabs */}
-            <Tabs defaultSelectedKey="overview">
-              <Tabs.ListContainer className="overflow-x-auto rounded-2xl border border-[#e5e7eb] bg-white p-1.5 shadow-[0_2px_8px_rgba(17,24,39,0.03)]">
-                <Tabs.List aria-label="Dashboard sections" className="gap-1">
-                  <Tabs.Tab id="overview" className="text-xs font-semibold text-[#4b5563] data-[selected=true]:text-[#5b21b6]">
-                    Overview &amp; Behaviour
-                    <Tabs.Indicator className="bg-[#ede9fe]" />
-                  </Tabs.Tab>
-                  <Tabs.Tab id="sentiment" className="text-xs font-semibold text-[#4b5563] data-[selected=true]:text-[#5b21b6]">
-                    Sentiment &amp; Feedback
-                    <Tabs.Indicator className="bg-[#ede9fe]" />
-                  </Tabs.Tab>
-                  <Tabs.Tab id="costs" className="text-xs font-semibold text-[#4b5563] data-[selected=true]:text-[#5b21b6]">
-                    Tokens &amp; Cost
-                    <Tabs.Indicator className="bg-[#ede9fe]" />
-                  </Tabs.Tab>
-                  <Tabs.Tab id="conversations" className="text-xs font-semibold text-[#4b5563] data-[selected=true]:text-[#5b21b6]">
-                    Conversations
-                    <Tabs.Indicator className="bg-[#ede9fe]" />
-                  </Tabs.Tab>
-                  <Tabs.Tab id="gaps" className="text-xs font-semibold text-[#4b5563] data-[selected=true]:text-[#5b21b6]">
-                    Gap &amp; Conflict Desk
-                    <Tabs.Indicator className="bg-[#ede9fe]" />
-                  </Tabs.Tab>
-                </Tabs.List>
-              </Tabs.ListContainer>
+        <main className="mx-auto w-full max-w-[1360px] flex-1 space-y-5 px-4 py-6 sm:px-7">
+          {loadError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700"
+            >
+              {loadError}
+            </div>
+          )}
 
-              {/* TAB 1: OVERVIEW (Aligned to reference image layout) */}
-              <Tabs.Panel id="overview" className="mt-4 space-y-4">
-                {/* Row 2: 3 Analytics Bento Cards (Question Types | Sentiment Distribution | Feedback Source) */}
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                  <QuestionTypesCard questionTypes={analytics.questionTypes} />
-                  <SentimentDistributionDonut
-                    humanProvided={analytics.sentiment.humanProvided}
-                    aiEvaluated={analytics.sentiment.aiEvaluated}
-                  />
-                  <FeedbackSourceCard
-                    humanTotal={analytics.sentiment.humanProvided.total}
-                    aiTotal={analytics.sentiment.aiEvaluated.total}
-                    agreementPct={analytics.sentiment.comparison.agreementPct}
-                  />
-                </div>
+          {mcpStatus && (
+            <div
+              className={`flex items-center justify-between rounded-xl border px-4 py-2.5 text-xs font-medium ${
+                mcpStatus.ok
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  : "border-red-200 bg-red-50 text-red-700"
+              }`}
+            >
+              <span>
+                {mcpStatus.ok
+                  ? `Live Alumnx MCP Connected (${mcpStatus.latencyMs}ms) · Allowlisted: ${mcpStatus.discoveredTools?.join(", ")} · Blocked unsafe tools: ${mcpStatus.blockedCount ?? 0} (post_job enforced blocked)`
+                  : `MCP Check Error: ${mcpStatus.error}`}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMcpStatus(null)}
+                className="ml-3 underline"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
 
-                {/* Row 3: Token Usage & Cost Trend (5 cols) + Recent Conversations Table (7 cols) */}
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-                  <div className="lg:col-span-5">
-                    <TokenCostComboChart recentQueries={analytics.recentQueries} />
+          {loading && !analytics ? (
+            <div className="rounded-2xl border border-[#e5e7eb] bg-white p-10 text-center text-sm text-[#6b7280] shadow-xs">
+              Loading live analytics from Neon Postgres...
+            </div>
+          ) : analytics ? (
+            <>
+              {/* Top Executive KPI Cards */}
+              <section
+                aria-label="Key metrics"
+                className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+              >
+                <div className="flex items-center gap-4 rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#f3e8ff] text-[#7c3aed]">
+                    <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      <path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z" />
+                    </svg>
                   </div>
-
-                  <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)] lg:col-span-7">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <h2 className="text-[15px] font-bold text-[#111827]">
-                          Recent Conversations
-                        </h2>
-                        <p className="text-[11px] text-[#6b7280]">
-                          Anonymized queries, sentiment source, tokens (in / out), and cost
-                        </p>
-                      </div>
-                      <span className="rounded-full bg-[#f3f4f6] px-2.5 py-0.5 text-[11px] font-medium text-[#374151]">
-                        Latest {Math.min(6, analytics.conversations.length)}
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-[#6b7280]">Total Conversations</p>
+                    <div className="mt-1 flex items-baseline gap-2">
+                      <span className="text-2xl font-bold tracking-tight text-[#111827]">
+                        {analytics.summary.totalConversations.toLocaleString()}
+                      </span>
+                      <span className="text-xs font-semibold text-[#16a34a]">
+                        {analytics.summary.humanFeedbackRatePct}% rated
                       </span>
                     </div>
+                  </div>
+                </div>
 
+                <div className="flex items-center gap-4 rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#f3e8ff] text-[#7c3aed]">
+                    <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      <path d="M17 8h2a2 2 0 012 2v6a2 2 0 01-2 2h-2v4l-4-4H9a2 2 0 01-2-2v-1" />
+                      <path d="M3 6a2 2 0 012-2h10a2 2 0 012 2v6a2 2 0 01-2 2H9l-4 4v-4H5a2 2 0 01-2-2V6z" />
+                    </svg>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-[#6b7280]">Total Messages</p>
+                    <div className="mt-1 flex items-baseline gap-2">
+                      <span className="text-2xl font-bold tracking-tight text-[#111827]">
+                        {analytics.summary.totalMessages.toLocaleString()}
+                      </span>
+                      <span className="text-xs font-semibold text-[#7c3aed]">
+                        {analytics.behaviour.avgMessagesPerConversation}/chat avg
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4 rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#f3e8ff] text-[#7c3aed]">
+                    <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-[#6b7280]">Total Tokens</p>
+                    <div className="mt-1 flex items-baseline gap-2">
+                      <span className="text-2xl font-bold tracking-tight text-[#111827]">
+                        {formatCompactTokens(analytics.summary.totalTokens)}
+                      </span>
+                      <span className="text-xs font-semibold text-[#16a34a]">
+                        {analytics.summary.totalModelCalls} LLM calls
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4 rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#f3e8ff] text-[#7c3aed]">
+                    <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      <path d="M12 2v20M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-[#6b7280]">Estimated Cost</p>
+                    <div className="mt-1 flex items-baseline gap-2">
+                      <span className="text-2xl font-bold tracking-tight text-[#111827]">
+                        ${analytics.summary.totalEstimatedCostUsd.toFixed(4)}
+                      </span>
+                      <span className="truncate text-[11px] font-semibold text-[#6d28d9]">
+                        {analytics.relayUsage?.remainingUsd !== null &&
+                        analytics.relayUsage?.remainingUsd !== undefined
+                          ? `$${analytics.relayUsage.remainingUsd.toFixed(3)} left`
+                          : analytics.readiness.llmMode === "google_ai_studio"
+                            ? "AI Studio Dev"
+                            : "Pending key"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* SECTION 1: OVERVIEW & BEHAVIOUR */}
+              {activeSection === "overview" && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                    <QuestionTypesCard questionTypes={analytics.questionTypes} />
+                    <SentimentDistributionDonut
+                      humanProvided={analytics.sentiment.humanProvided}
+                      aiEvaluated={analytics.sentiment.aiEvaluated}
+                    />
+                    <FeedbackSourceCard
+                      humanTotal={analytics.sentiment.humanProvided.total}
+                      aiTotal={analytics.sentiment.aiEvaluated.total}
+                      agreementPct={analytics.sentiment.comparison.agreementPct}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                    <div className="lg:col-span-5">
+                      <TokenCostComboChart recentQueries={analytics.recentQueries} />
+                    </div>
+
+                    <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)] lg:col-span-7">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <h2 className="text-[15px] font-bold text-[#111827]">
+                            Recent Conversations
+                          </h2>
+                          <p className="text-[11px] text-[#6b7280]">
+                            Click any row to inspect the PII-redacted transcript
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveSection("conversations")}
+                          className="rounded-full bg-[#f3e8ff] px-3 py-1 text-[11px] font-semibold text-[#6d28d9] hover:bg-[#e9d5ff]"
+                        >
+                          View all ({analytics.conversations.length})
+                        </button>
+                      </div>
+
+                      <div className="mt-3 overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="border-b border-[#e5e7eb] text-[11px] font-semibold text-[#6b7280]">
+                            <tr>
+                              <th className="py-2 pr-3">#</th>
+                              <th className="py-2 pr-3">User Question (Redacted)</th>
+                              <th className="py-2 pr-3">Feedback</th>
+                              <th className="py-2 pr-3">Sentiment Source</th>
+                              <th className="py-2 pr-3">Tokens (In / Out)</th>
+                              <th className="py-2">Cost</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#f1f5f9]">
+                            {analytics.conversations.length === 0 ? (
+                              <tr>
+                                <td colSpan={6} className="py-6 text-center text-[#6b7280]">
+                                  No conversations recorded yet.
+                                </td>
+                              </tr>
+                            ) : (
+                              analytics.conversations.slice(0, 6).map((c, idx) => {
+                                const sourceLabel =
+                                  c.userSentiment && c.aiSentiment
+                                    ? "Human + AI"
+                                    : c.userSentiment
+                                      ? "Human Provided"
+                                      : c.aiSentiment
+                                        ? "AI Evaluated"
+                                        : "Pending";
+                                return (
+                                  <tr
+                                    key={c.id}
+                                    onClick={() => void handleInspectConversation(c.id)}
+                                    className="cursor-pointer transition-colors hover:bg-[#f8f9fc]"
+                                  >
+                                    <td className="py-2.5 pr-3 font-medium text-[#6b7280]">
+                                      {idx + 1}
+                                    </td>
+                                    <td className="max-w-[210px] truncate py-2.5 pr-3 font-medium text-[#111827]">
+                                      {c.title}
+                                    </td>
+                                    <td className="py-2.5 pr-3">
+                                      {renderSentimentBadge(c.userSentiment, c.aiSentiment)}
+                                    </td>
+                                    <td className="py-2.5 pr-3 text-[#4b5563]">
+                                      {sourceLabel}
+                                    </td>
+                                    <td className="py-2.5 pr-3 font-mono text-[11px] text-[#374151]">
+                                      {c.inputTokens.toLocaleString()} /{" "}
+                                      {c.outputTokens.toLocaleString()}
+                                    </td>
+                                    <td className="py-2.5 font-mono text-[11px] font-semibold text-[#111827]">
+                                      {formatUsd(c.estimatedCostUsd)}
+                                    </td>
+                                  </tr>
+                                );
+                              })
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                    <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="text-[15px] font-bold text-[#111827]">
+                          Budget &amp; Guardrails
+                        </h2>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
+                            analytics.budgetGovernor.mode === "normal"
+                              ? "bg-emerald-50 text-emerald-700"
+                              : analytics.budgetGovernor.mode === "conserve"
+                                ? "bg-amber-50 text-amber-700"
+                                : "bg-red-50 text-red-700"
+                          }`}
+                        >
+                          {analytics.budgetGovernor.mode}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-xs text-[#6b7280]">
+                        {analytics.budgetGovernor.reason}
+                      </p>
+                      <div className="mt-3 space-y-1.5">
+                        <div className="flex justify-between text-xs">
+                          <span className="text-[#6b7280]">Remaining Capacity</span>
+                          <span className="font-semibold text-[#111827]">
+                            {analytics.budgetGovernor.remainingUsd !== null
+                              ? `$${analytics.budgetGovernor.remainingUsd.toFixed(4)} (${budgetUsagePct}%)`
+                              : "—"}
+                          </span>
+                        </div>
+                        <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#f3f4f6]">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              analytics.budgetGovernor.mode === "normal"
+                                ? "bg-[#16a34a]"
+                                : analytics.budgetGovernor.mode === "conserve"
+                                  ? "bg-amber-500"
+                                  : "bg-red-500"
+                            }`}
+                            style={{ width: `${budgetUsagePct}%` }}
+                          />
+                        </div>
+                      </div>
+                      <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-[#4b5563]">
+                        <span className="rounded-lg bg-[#f8f9fc] px-2.5 py-1">
+                          Verifier:{" "}
+                          <strong className="text-[#16a34a]">
+                            {analytics.guardrails.verifierPassRatePct !== null
+                              ? `${analytics.guardrails.verifierPassRatePct}%`
+                              : "—"}
+                          </strong>
+                        </span>
+                        <span className="rounded-lg bg-[#f8f9fc] px-2.5 py-1">
+                          Zero-LLM:{" "}
+                          <strong className="text-[#6d28d9]">
+                            {analytics.guardrails.zeroLlmReplies}
+                          </strong>
+                        </span>
+                      </div>
+                    </section>
+
+                    <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                      <h2 className="text-[15px] font-bold text-[#111827]">
+                        Resume &amp; Skill-Gap Funnel
+                      </h2>
+                      <p className="mt-0.5 mb-3 text-xs text-[#6b7280]">
+                        Resume upload to Alumnx programme discovery
+                      </p>
+                      <ConversionFunnelChart funnel={analytics.funnel} />
+                    </section>
+
+                    <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                      <h2 className="text-[15px] font-bold text-[#111827]">
+                        Agent Routes &amp; Actions
+                      </h2>
+                      <p className="mt-0.5 text-xs text-[#6b7280]">
+                        Orchestration paths and user event counts
+                      </p>
+                      <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-[#6b7280]">
+                            Actions
+                          </p>
+                          {analytics.behaviour.events.length === 0 ? (
+                            <p className="text-[#6b7280]">None yet</p>
+                          ) : (
+                            analytics.behaviour.events.slice(0, 5).map((ev) => (
+                              <div
+                                key={ev.eventType}
+                                className="flex justify-between rounded-lg bg-[#f8f9fc] px-2.5 py-1.5"
+                              >
+                                <span className="truncate capitalize text-[#374151]">
+                                  {ev.eventType.replace(/_/g, " ")}
+                                </span>
+                                <span className="font-semibold text-[#111827]">
+                                  {ev.count}
+                                </span>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-[#6b7280]">
+                            Routes
+                          </p>
+                          {analytics.behaviour.routes.length === 0 ? (
+                            <p className="text-[#6b7280]">None yet</p>
+                          ) : (
+                            analytics.behaviour.routes.slice(0, 5).map((r) => (
+                              <div
+                                key={r.route}
+                                className="flex justify-between rounded-lg bg-[#f8f9fc] px-2.5 py-1.5"
+                              >
+                                <span className="truncate text-[#374151]">{r.route}</span>
+                                <span className="font-semibold text-[#111827]">
+                                  {r.count}
+                                </span>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    </section>
+                  </div>
+                </div>
+              )}
+
+              {/* SECTION 2: SENTIMENT & FEEDBACK */}
+              {activeSection === "sentiment" && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5e7eb] bg-white p-4 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                    <div className="text-xs">
+                      <p className="font-bold text-[#111827]">
+                        Human Provided vs AI Evaluated Sentiment (Separate Columns, Never Overwritten)
+                      </p>
+                      <p className="text-[#6b7280]">
+                        Both recorded: {analytics.sentiment.comparison.bothCount} · Agreement:{" "}
+                        {analytics.sentiment.comparison.agreementPct !== null
+                          ? `${analytics.sentiment.comparison.agreementPct}%`
+                          : "—"}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onPress={() => void handleBatchEvaluate()}
+                      isDisabled={batchEvaluating}
+                      className="rounded-lg bg-[#7c3aed] font-semibold text-white hover:bg-[#6d28d9]"
+                    >
+                      {batchEvaluating
+                        ? "Evaluating..."
+                        : "Batch-evaluate finished chats"}
+                    </Button>
+                  </div>
+
+                  {batchNotice && (
+                    <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-700">
+                      {batchNotice}
+                    </p>
+                  )}
+
+                  <SentimentComparisonChart
+                    humanProvided={analytics.sentiment.humanProvided}
+                    aiEvaluated={analytics.sentiment.aiEvaluated}
+                    comparison={analytics.sentiment.comparison}
+                  />
+
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                    <SentimentBreakdownCard
+                      title="Human Provided"
+                      badge="Explicit User Feedback"
+                      counts={analytics.sentiment.humanProvided}
+                      extra={`Thumbs: 👍 ${analytics.sentiment.humanProvided.thumbsUp} / 👎 ${analytics.sentiment.humanProvided.thumbsDown} · Avg star rating: ${
+                        analytics.sentiment.humanProvided.avgRating ?? "—"
+                      } (${analytics.sentiment.humanProvided.ratedCount} rated)`}
+                    />
+                    <SentimentBreakdownCard
+                      title="AI Evaluated"
+                      badge="1 Batched Call / Finished Chat"
+                      counts={analytics.sentiment.aiEvaluated}
+                      extra={`Evaluated conversations: ${analytics.sentiment.aiEvaluated.total} · Avg confidence: ${
+                        analytics.sentiment.aiEvaluated.avgConfidence ?? "—"
+                      }`}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* SECTION 3: TOKENS & COST */}
+              {activeSection === "costs" && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                    <StageTokenCostChart tokensByStage={analytics.tokensByStage} />
+                    <QueryLatencyCostTrend recentQueries={analytics.recentQueries} />
+                  </div>
+
+                  <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                    <h2 className="text-[15px] font-bold text-[#111827]">
+                      Tokens &amp; Cost by Stage
+                    </h2>
                     <div className="mt-3 overflow-x-auto">
                       <table className="w-full text-left text-xs">
-                        <thead className="border-b border-[#e5e7eb] text-[11px] font-semibold text-[#6b7280]">
+                        <thead className="border-b border-[#e5e7eb] text-[#6b7280]">
                           <tr>
-                            <th className="py-2 pr-3">#</th>
-                            <th className="py-2 pr-3">User Question (Redacted)</th>
-                            <th className="py-2 pr-3">Feedback</th>
-                            <th className="py-2 pr-3">Sentiment Source</th>
-                            <th className="py-2 pr-3">Tokens (In / Out)</th>
-                            <th className="py-2">Cost</th>
+                            <th className="py-2 pr-4">Stage</th>
+                            <th className="py-2 pr-4">Calls</th>
+                            <th className="py-2 pr-4">Input</th>
+                            <th className="py-2 pr-4">Output</th>
+                            <th className="py-2 pr-4">Thoughts</th>
+                            <th className="py-2 pr-4">Total</th>
+                            <th className="py-2 pr-4">Avg Latency</th>
+                            <th className="py-2">Est. Cost</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#f1f5f9]">
-                          {analytics.conversations.length === 0 ? (
+                          {analytics.tokensByStage.length === 0 ? (
                             <tr>
-                              <td colSpan={6} className="py-6 text-center text-[#6b7280]">
-                                No conversations recorded yet.
+                              <td colSpan={8} className="py-4 text-[#6b7280]">
+                                No model calls logged yet.
                               </td>
                             </tr>
                           ) : (
-                            analytics.conversations.slice(0, 6).map((c, idx) => {
-                              const sourceLabel = c.userSentiment && c.aiSentiment
-                                ? "Human + AI"
-                                : c.userSentiment
-                                  ? "Human Provided"
-                                  : c.aiSentiment
-                                    ? "AI Evaluated"
-                                    : "Pending";
-                              return (
-                                <tr
-                                  key={c.id}
-                                  onClick={() => void handleInspectConversation(c.id)}
-                                  className="cursor-pointer transition-colors hover:bg-[#f8f9fc]"
-                                >
-                                  <td className="py-2.5 pr-3 font-medium text-[#6b7280]">
-                                    {idx + 1}
-                                  </td>
-                                  <td className="max-w-[210px] truncate py-2.5 pr-3 font-medium text-[#111827]">
-                                    {c.title}
-                                  </td>
-                                  <td className="py-2.5 pr-3">
-                                    {renderSentimentBadge(c.userSentiment, c.aiSentiment)}
-                                  </td>
-                                  <td className="py-2.5 pr-3 text-[#4b5563]">
-                                    {sourceLabel}
-                                  </td>
-                                  <td className="py-2.5 pr-3 font-mono text-[11px] text-[#374151]">
-                                    {c.inputTokens.toLocaleString()} / {c.outputTokens.toLocaleString()}
-                                  </td>
-                                  <td className="py-2.5 font-mono text-[11px] font-semibold text-[#111827]">
-                                    {formatUsd(c.estimatedCostUsd)}
-                                  </td>
-                                </tr>
-                              );
-                            })
+                            analytics.tokensByStage.map((row) => (
+                              <tr key={row.stage}>
+                                <td className="py-2 pr-4 font-semibold text-[#111827]">{row.stage}</td>
+                                <td className="py-2 pr-4">{row.calls}</td>
+                                <td className="py-2 pr-4">{row.inputTokens.toLocaleString()}</td>
+                                <td className="py-2 pr-4">{row.outputTokens.toLocaleString()}</td>
+                                <td className="py-2 pr-4">{row.thoughtsTokens.toLocaleString()}</td>
+                                <td className="py-2 pr-4 font-semibold text-[#111827]">
+                                  {row.totalTokens.toLocaleString()}
+                                </td>
+                                <td className="py-2 pr-4">{row.avgLatencyMs} ms</td>
+                                <td className="py-2 font-mono">{formatUsd(row.estimatedCostUsd)}</td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+
+                  <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                    <h2 className="text-[15px] font-bold text-[#111827]">
+                      Per-Question / Query Traces (Latest 30)
+                    </h2>
+                    <div className="mt-3 overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-[#e5e7eb] text-[#6b7280]">
+                          <tr>
+                            <th className="py-2 pr-4">Time</th>
+                            <th className="py-2 pr-4">Stage</th>
+                            <th className="py-2 pr-4">Model</th>
+                            <th className="py-2 pr-4">Tokens (In/Out)</th>
+                            <th className="py-2 pr-4">Latency</th>
+                            <th className="py-2 pr-4">Status</th>
+                            <th className="py-2">Est. Cost</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#f1f5f9]">
+                          {analytics.recentQueries.length === 0 ? (
+                            <tr>
+                              <td colSpan={7} className="py-4 text-[#6b7280]">
+                                No query traces yet.
+                              </td>
+                            </tr>
+                          ) : (
+                            analytics.recentQueries.map((q) => (
+                              <tr key={q.id}>
+                                <td className="py-2 pr-4 text-[#6b7280]">
+                                  {new Date(q.createdAt).toLocaleTimeString()}
+                                </td>
+                                <td className="py-2 pr-4 font-medium text-[#111827]">{q.stage}</td>
+                                <td className="py-2 pr-4">{q.model}</td>
+                                <td className="py-2 pr-4 font-mono">
+                                  {q.totalTokens} ({q.inputTokens}/{q.outputTokens})
+                                </td>
+                                <td className="py-2 pr-4">{q.latencyMs} ms</td>
+                                <td className="py-2 pr-4">
+                                  <span
+                                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                      q.status === "ok"
+                                        ? "bg-emerald-50 text-emerald-700"
+                                        : "bg-red-50 text-red-700"
+                                    }`}
+                                  >
+                                    {q.status}
+                                  </span>
+                                </td>
+                                <td className="py-2 font-mono">{formatUsd(q.estimatedCostUsd)}</td>
+                              </tr>
+                            ))
                           )}
                         </tbody>
                       </table>
                     </div>
                   </section>
                 </div>
+              )}
 
-                {/* Row 4: Budget Governor + Funnel + User Behaviour */}
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                  <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-[15px] font-bold text-[#111827]">Budget Governor</h2>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
-                          analytics.budgetGovernor.mode === "normal"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : analytics.budgetGovernor.mode === "conserve"
-                              ? "bg-amber-50 text-amber-700"
-                              : "bg-red-50 text-red-700"
-                        }`}
-                      >
-                        {analytics.budgetGovernor.mode}
-                      </span>
-                    </div>
-                    <p className="mt-1.5 text-xs text-[#6b7280]">
-                      {analytics.budgetGovernor.reason}
-                    </p>
-                    <div className="mt-4 space-y-1.5">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-[#6b7280]">Remaining Capacity</span>
-                        <span className="font-semibold text-[#111827]">
-                          {analytics.budgetGovernor.remainingUsd !== null
-                            ? `$${analytics.budgetGovernor.remainingUsd.toFixed(4)} (${budgetUsagePct}%)`
-                            : "—"}
-                        </span>
-                      </div>
-                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#f3f4f6]">
-                        <div
-                          className={`h-full rounded-full transition-all ${
-                            analytics.budgetGovernor.mode === "normal"
-                              ? "bg-[#16a34a]"
-                              : analytics.budgetGovernor.mode === "conserve"
-                                ? "bg-amber-500"
-                                : "bg-red-500"
-                          }`}
-                          style={{ width: `${budgetUsagePct}%` }}
-                        />
-                      </div>
-                    </div>
-                  </section>
-
-                  <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
-                    <h2 className="text-[15px] font-bold text-[#111827]">
-                      Resume &amp; Skill-Gap Funnel
-                    </h2>
-                    <p className="mt-0.5 mb-3 text-xs text-[#6b7280]">
-                      Resume upload to Alumnx programme discovery
-                    </p>
-                    <ConversionFunnelChart funnel={analytics.funnel} />
-                  </section>
-
-                  <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
-                    <h2 className="text-[15px] font-bold text-[#111827]">
-                      Agent Routes &amp; Actions
-                    </h2>
-                    <p className="mt-0.5 text-xs text-[#6b7280]">
-                      Orchestration paths and user event counts
-                    </p>
-                    <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
-                      <div className="space-y-1.5">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#6b7280]">
-                          Actions
-                        </p>
-                        {analytics.behaviour.events.length === 0 ? (
-                          <p className="text-[#6b7280]">None yet</p>
-                        ) : (
-                          analytics.behaviour.events.slice(0, 5).map((ev) => (
-                            <div
-                              key={ev.eventType}
-                              className="flex justify-between rounded-lg bg-[#f8f9fc] px-2.5 py-1.5"
-                            >
-                              <span className="truncate capitalize text-[#374151]">
-                                {ev.eventType.replace(/_/g, " ")}
-                              </span>
-                              <span className="font-semibold text-[#111827]">{ev.count}</span>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                      <div className="space-y-1.5">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#6b7280]">
-                          Routes
-                        </p>
-                        {analytics.behaviour.routes.length === 0 ? (
-                          <p className="text-[#6b7280]">None yet</p>
-                        ) : (
-                          analytics.behaviour.routes.slice(0, 5).map((r) => (
-                            <div
-                              key={r.route}
-                              className="flex justify-between rounded-lg bg-[#f8f9fc] px-2.5 py-1.5"
-                            >
-                              <span className="truncate text-[#374151]">{r.route}</span>
-                              <span className="font-semibold text-[#111827]">{r.count}</span>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </div>
-                  </section>
-                </div>
-              </Tabs.Panel>
-
-              {/* TAB 2: SENTIMENT & FEEDBACK */}
-              <Tabs.Panel id="sentiment" className="mt-4 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5e7eb] bg-white p-4 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
-                  <div className="text-xs">
-                    <p className="font-bold text-[#111827]">
-                      Human Provided vs AI Evaluated Sentiment (Separate Columns, Never Overwritten)
-                    </p>
-                    <p className="text-[#6b7280]">
-                      Both recorded: {analytics.sentiment.comparison.bothCount} · Agreement:{" "}
-                      {analytics.sentiment.comparison.agreementPct !== null
-                        ? `${analytics.sentiment.comparison.agreementPct}%`
-                        : "—"}
-                    </p>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    onPress={() => void handleBatchEvaluate()}
-                    isDisabled={batchEvaluating}
-                    className="rounded-lg bg-[#7c3aed] font-semibold text-white hover:bg-[#6d28d9]"
-                  >
-                    {batchEvaluating
-                      ? "Evaluating..."
-                      : "Batch-evaluate finished chats"}
-                  </Button>
-                </div>
-
-                {batchNotice && (
-                  <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-700">
-                    {batchNotice}
-                  </p>
-                )}
-
-                <SentimentComparisonChart
-                  humanProvided={analytics.sentiment.humanProvided}
-                  aiEvaluated={analytics.sentiment.aiEvaluated}
-                  comparison={analytics.sentiment.comparison}
-                />
-
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <SentimentBreakdownCard
-                    title="Human Provided"
-                    badge="Explicit User Feedback"
-                    counts={analytics.sentiment.humanProvided}
-                    extra={`Thumbs: 👍 ${analytics.sentiment.humanProvided.thumbsUp} / 👎 ${analytics.sentiment.humanProvided.thumbsDown} · Avg star rating: ${
-                      analytics.sentiment.humanProvided.avgRating ?? "—"
-                    } (${analytics.sentiment.humanProvided.ratedCount} rated)`}
-                  />
-                  <SentimentBreakdownCard
-                    title="AI Evaluated"
-                    badge="1 Batched Call / Finished Chat"
-                    counts={analytics.sentiment.aiEvaluated}
-                    extra={`Evaluated conversations: ${analytics.sentiment.aiEvaluated.total} · Avg confidence: ${
-                      analytics.sentiment.aiEvaluated.avgConfidence ?? "—"
-                    }`}
-                  />
-                </div>
-              </Tabs.Panel>
-
-              {/* TAB 3: TOKENS & COST */}
-              <Tabs.Panel id="costs" className="mt-4 space-y-4">
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <StageTokenCostChart tokensByStage={analytics.tokensByStage} />
-                  <QueryLatencyCostTrend recentQueries={analytics.recentQueries} />
-                </div>
-
-                <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
-                  <h2 className="text-[15px] font-bold text-[#111827]">
-                    Tokens &amp; Cost by Stage
-                  </h2>
-                  <div className="mt-3 overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="border-b border-[#e5e7eb] text-[#6b7280]">
-                        <tr>
-                          <th className="py-2 pr-4">Stage</th>
-                          <th className="py-2 pr-4">Calls</th>
-                          <th className="py-2 pr-4">Input</th>
-                          <th className="py-2 pr-4">Output</th>
-                          <th className="py-2 pr-4">Thoughts</th>
-                          <th className="py-2 pr-4">Total</th>
-                          <th className="py-2 pr-4">Avg Latency</th>
-                          <th className="py-2">Est. Cost</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#f1f5f9]">
-                        {analytics.tokensByStage.length === 0 ? (
-                          <tr>
-                            <td colSpan={8} className="py-4 text-[#6b7280]">
-                              No model calls logged yet.
-                            </td>
-                          </tr>
-                        ) : (
-                          analytics.tokensByStage.map((row) => (
-                            <tr key={row.stage}>
-                              <td className="py-2 pr-4 font-semibold text-[#111827]">{row.stage}</td>
-                              <td className="py-2 pr-4">{row.calls}</td>
-                              <td className="py-2 pr-4">{row.inputTokens.toLocaleString()}</td>
-                              <td className="py-2 pr-4">{row.outputTokens.toLocaleString()}</td>
-                              <td className="py-2 pr-4">{row.thoughtsTokens.toLocaleString()}</td>
-                              <td className="py-2 pr-4 font-semibold text-[#111827]">
-                                {row.totalTokens.toLocaleString()}
-                              </td>
-                              <td className="py-2 pr-4">{row.avgLatencyMs} ms</td>
-                              <td className="py-2 font-mono">{formatUsd(row.estimatedCostUsd)}</td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-
-                <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
-                  <h2 className="text-[15px] font-bold text-[#111827]">
-                    Per-Question / Query Traces (Latest 30)
-                  </h2>
-                  <div className="mt-3 overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="border-b border-[#e5e7eb] text-[#6b7280]">
-                        <tr>
-                          <th className="py-2 pr-4">Time</th>
-                          <th className="py-2 pr-4">Stage</th>
-                          <th className="py-2 pr-4">Model</th>
-                          <th className="py-2 pr-4">Tokens (In/Out)</th>
-                          <th className="py-2 pr-4">Latency</th>
-                          <th className="py-2 pr-4">Status</th>
-                          <th className="py-2">Est. Cost</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#f1f5f9]">
-                        {analytics.recentQueries.length === 0 ? (
-                          <tr>
-                            <td colSpan={7} className="py-4 text-[#6b7280]">
-                              No query traces yet.
-                            </td>
-                          </tr>
-                        ) : (
-                          analytics.recentQueries.map((q) => (
-                            <tr key={q.id}>
-                              <td className="py-2 pr-4 text-[#6b7280]">
-                                {new Date(q.createdAt).toLocaleTimeString()}
-                              </td>
-                              <td className="py-2 pr-4 font-medium text-[#111827]">{q.stage}</td>
-                              <td className="py-2 pr-4">{q.model}</td>
-                              <td className="py-2 pr-4 font-mono">
-                                {q.totalTokens} ({q.inputTokens}/{q.outputTokens})
-                              </td>
-                              <td className="py-2 pr-4">{q.latencyMs} ms</td>
-                              <td className="py-2 pr-4">
-                                <span
-                                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                                    q.status === "ok"
-                                      ? "bg-emerald-50 text-emerald-700"
-                                      : "bg-red-50 text-red-700"
-                                  }`}
-                                >
-                                  {q.status}
-                                </span>
-                              </td>
-                              <td className="py-2 font-mono">{formatUsd(q.estimatedCostUsd)}</td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-              </Tabs.Panel>
-
-              {/* TAB 4: CONVERSATIONS EXPLORER */}
-              <Tabs.Panel id="conversations" className="mt-4">
+              {/* SECTION 4: CONVERSATIONS EXPLORER */}
+              {activeSection === "conversations" && (
                 <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -1345,144 +1551,148 @@ export function AdminDashboard({
                     </table>
                   </div>
                 </section>
-              </Tabs.Panel>
+              )}
 
-              {/* TAB 5: GAP & CONFLICT DESK */}
-              <Tabs.Panel id="gaps" className="mt-4 space-y-4">
-                {lastGoldenResult && (
-                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs">
-                    <p className="font-semibold text-emerald-800">
-                      Addendum approved ({lastGoldenResult.label}) — Golden tests rerun complete
-                    </p>
-                    <p className="mt-1 text-emerald-700">
-                      Golden retrieval passed: {lastGoldenResult.golden.retrievalPassed}/
-                      {lastGoldenResult.golden.totalCases} · New addendum retrieved:{" "}
-                      {lastGoldenResult.golden.addendumRetrieved ? "Yes" : "No"}
-                    </p>
-                  </div>
-                )}
-
-                <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
-                  <h2 className="text-[15px] font-bold text-[#111827]">
-                    KB Audit Conflicts (Dates, Fees, Durations)
-                  </h2>
-                  <p className="mt-0.5 text-xs text-[#6b7280]">
-                    Scanned {gapDesk?.audit.facts.length ?? 0} facts across kb/alumnx-overview.md and kb/overview.md. Conflicts are surfaced explicitly and never silently resolved.
-                  </p>
-                  {!gapDesk || gapDesk.audit.conflicts.length === 0 ? (
-                    <p className="mt-3 text-xs text-[#6b7280]">
-                      No conflicting values flagged.
-                    </p>
-                  ) : (
-                    <div className="mt-3 space-y-3">
-                      {gapDesk.audit.conflicts.map((conflict, idx) => (
-                        <div
-                          key={`${conflict.topic}-${idx}`}
-                          className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs"
-                        >
-                          <p className="font-semibold text-amber-900">
-                            [{conflict.topic} · {conflict.kind}] {conflict.description}
-                          </p>
-                          <ul className="mt-1.5 space-y-1 text-[11px] text-amber-800">
-                            {conflict.values.slice(0, 6).map((v, vi) => (
-                              <li key={vi}>
-                                <span className="font-semibold uppercase">({v.source})</span>{" "}
-                                <span className="font-semibold text-[#111827]">{v.value}</span> —{" "}
-                                <span>{v.context}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ))}
+              {/* SECTION 5: GAP & CONFLICT DESK */}
+              {activeSection === "gaps" && (
+                <div className="space-y-4">
+                  {lastGoldenResult && (
+                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs">
+                      <p className="font-semibold text-emerald-800">
+                        Addendum approved ({lastGoldenResult.label}) — Golden tests rerun complete
+                      </p>
+                      <p className="mt-1 text-emerald-700">
+                        Golden retrieval passed: {lastGoldenResult.golden.retrievalPassed}/
+                        {lastGoldenResult.golden.totalCases} · New addendum retrieved:{" "}
+                        {lastGoldenResult.golden.addendumRetrieved ? "Yes" : "No"}
+                      </p>
                     </div>
                   )}
-                </section>
 
-                <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
-                  <h2 className="text-[15px] font-bold text-[#111827]">
-                    Grouped Unanswered &amp; Thumbs-Down Questions
-                  </h2>
-                  {!gapDesk || gapDesk.groups.length === 0 ? (
-                    <p className="mt-3 text-xs text-[#6b7280]">
-                      No unanswered or thumbs-down questions yet.
-                    </p>
-                  ) : (
-                    <div className="mt-3 space-y-3">
-                      {gapDesk.groups.map((group) => (
-                        <div
-                          key={group.groupKey}
-                          className="rounded-xl border border-[#e5e7eb] bg-[#f8f9fc] p-3 text-xs"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <p className="font-semibold text-[#111827]">{group.sampleQuestion}</p>
-                            <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#4b5563] ring-1 ring-[#e5e7eb]">
-                              {group.count}× · {group.sources.join(", ")} · {group.status}
-                            </span>
-                          </div>
-                          {group.status === "open" ? (
-                            <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                              <input
-                                type="text"
-                                value={gapDrafts[group.groupKey] ?? ""}
-                                onChange={(e) =>
-                                  setGapDrafts((prev) => ({
-                                    ...prev,
-                                    [group.groupKey]: e.target.value,
-                                  }))
-                                }
-                                placeholder="Write verified admin answer to publish as addendum..."
-                                className="flex-1 rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs text-[#111827] outline-none focus:border-[#7c3aed]"
-                              />
-                              <Button
-                                size="sm"
-                                variant="primary"
-                                isDisabled={
-                                  approvingKey === group.groupKey ||
-                                  !(gapDrafts[group.groupKey] ?? "").trim()
-                                }
-                                onPress={() => void handleApproveGap(group)}
-                                className="bg-[#7c3aed] text-white hover:bg-[#6d28d9]"
-                              >
-                                {approvingKey === group.groupKey
-                                  ? "Approving..."
-                                  : "Approve & Rerun Tests"}
-                              </Button>
-                            </div>
-                          ) : (
-                            <p className="mt-1.5 text-[11px] font-medium text-emerald-700">
-                              Approved: {group.approvedAnswer}
-                            </p>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
-
-                {gapDesk && gapDesk.addenda.length > 0 && (
                   <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
-                    <h2 className="text-[15px] font-bold text-[#111827]">Published Admin Addenda</h2>
-                    <ul className="mt-3 space-y-2 text-xs">
-                      {gapDesk.addenda.map((add) => (
-                        <li
-                          key={add.id}
-                          className="rounded-xl border border-[#e5e7eb] bg-[#f8f9fc] p-3"
-                        >
-                          <p className="text-[10px] font-semibold uppercase text-[#7c3aed]">
-                            {add.label} · [{add.chunkId}]
-                          </p>
-                          <p className="mt-0.5 font-semibold text-[#111827]">{add.question}</p>
-                          <p className="mt-1 text-[#4b5563]">{add.answer}</p>
-                        </li>
-                      ))}
-                    </ul>
+                    <h2 className="text-[15px] font-bold text-[#111827]">
+                      KB Audit Conflicts (Dates, Fees, Durations)
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#6b7280]">
+                      Scanned {gapDesk?.audit.facts.length ?? 0} facts across kb/alumnx-overview.md and kb/overview.md. Conflicts are surfaced explicitly and never silently resolved.
+                    </p>
+                    {!gapDesk || gapDesk.audit.conflicts.length === 0 ? (
+                      <p className="mt-3 text-xs text-[#6b7280]">
+                        No conflicting values flagged.
+                      </p>
+                    ) : (
+                      <div className="mt-3 space-y-3">
+                        {gapDesk.audit.conflicts.map((conflict, idx) => (
+                          <div
+                            key={`${conflict.topic}-${idx}`}
+                            className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs"
+                          >
+                            <p className="font-semibold text-amber-900">
+                              [{conflict.topic} · {conflict.kind}] {conflict.description}
+                            </p>
+                            <ul className="mt-1.5 space-y-1 text-[11px] text-amber-800">
+                              {conflict.values.slice(0, 6).map((v, vi) => (
+                                <li key={vi}>
+                                  <span className="font-semibold uppercase">({v.source})</span>{" "}
+                                  <span className="font-semibold text-[#111827]">{v.value}</span> —{" "}
+                                  <span>{v.context}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </section>
-                )}
-              </Tabs.Panel>
-            </Tabs>
-          </>
-        ) : null}
-      </main>
+
+                  <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                    <h2 className="text-[15px] font-bold text-[#111827]">
+                      Grouped Unanswered &amp; Thumbs-Down Questions
+                    </h2>
+                    {!gapDesk || gapDesk.groups.length === 0 ? (
+                      <p className="mt-3 text-xs text-[#6b7280]">
+                        No unanswered or thumbs-down questions yet.
+                      </p>
+                    ) : (
+                      <div className="mt-3 space-y-3">
+                        {gapDesk.groups.map((group) => (
+                          <div
+                            key={group.groupKey}
+                            className="rounded-xl border border-[#e5e7eb] bg-[#f8f9fc] p-3 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="font-semibold text-[#111827]">{group.sampleQuestion}</p>
+                              <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#4b5563] ring-1 ring-[#e5e7eb]">
+                                {group.count}× · {group.sources.join(", ")} · {group.status}
+                              </span>
+                            </div>
+                            {group.status === "open" ? (
+                              <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                                <input
+                                  type="text"
+                                  value={gapDrafts[group.groupKey] ?? ""}
+                                  onChange={(e) =>
+                                    setGapDrafts((prev) => ({
+                                      ...prev,
+                                      [group.groupKey]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Write verified admin answer to publish as addendum..."
+                                  className="flex-1 rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs text-[#111827] outline-none focus:border-[#7c3aed]"
+                                />
+                                <Button
+                                  size="sm"
+                                  variant="primary"
+                                  isDisabled={
+                                    approvingKey === group.groupKey ||
+                                    !(gapDrafts[group.groupKey] ?? "").trim()
+                                  }
+                                  onPress={() => void handleApproveGap(group)}
+                                  className="bg-[#7c3aed] text-white hover:bg-[#6d28d9]"
+                                >
+                                  {approvingKey === group.groupKey
+                                    ? "Approving..."
+                                    : "Approve & Rerun Tests"}
+                                </Button>
+                              </div>
+                            ) : (
+                              <p className="mt-1.5 text-[11px] font-medium text-emerald-700">
+                                Approved: {group.approvedAnswer}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+
+                  {gapDesk && gapDesk.addenda.length > 0 && (
+                    <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                      <h2 className="text-[15px] font-bold text-[#111827]">
+                        Published Admin Addenda
+                      </h2>
+                      <ul className="mt-3 space-y-2 text-xs">
+                        {gapDesk.addenda.map((add) => (
+                          <li
+                            key={add.id}
+                            className="rounded-xl border border-[#e5e7eb] bg-[#f8f9fc] p-3"
+                          >
+                            <p className="text-[10px] font-semibold uppercase text-[#7c3aed]">
+                              {add.label} · [{add.chunkId}]
+                            </p>
+                            <p className="mt-0.5 font-semibold text-[#111827]">{add.question}</p>
+                            <p className="mt-1 text-[#4b5563]">{add.answer}</p>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+                </div>
+              )}
+            </>
+          ) : null}
+        </main>
+      </div>
 
       {/* Redacted Conversation Drilldown Modal */}
       <Modal.Backdrop
