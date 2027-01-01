@@ -6,6 +6,7 @@ import { Button, Modal } from "@heroui/react";
 import { ChatBubble, type FeedbackSelection } from "./ChatBubble";
 import { MessageInfoModal } from "./MessageInfoModal";
 import { ResumeProfileModal } from "./ResumeProfileModal";
+import { ResumeUploadModal } from "./ResumeUploadModal";
 import type {
   ClientConversation,
   ClientMessage,
@@ -51,9 +52,11 @@ export function ChatShell() {
   const [isTyping, setIsTyping] = useState(false);
   const [draft, setDraft] = useState("");
   const [sidebarSearch, setSidebarSearch] = useState("");
+  const [sidebarFilter, setSidebarFilter] = useState<"all" | "jobs" | "programmes">("all");
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
   const [chatSearchQuery, setChatSearchQuery] = useState("");
-  const [attachmentSheetOpen, setAttachmentSheetOpen] = useState(false);
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [canvasDragOver, setCanvasDragOver] = useState(false);
 
   const [errorState, setErrorState] = useState<{
     message: string;
@@ -70,12 +73,10 @@ export function ChatShell() {
   const [profileModalKey, setProfileModalKey] = useState(0);
   const [uploadingResume, setUploadingResume] = useState(false);
   const [matchingJobs, setMatchingJobs] = useState(false);
-  const [quickJobKeyword, setQuickJobKeyword] = useState("");
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [quickPromptsOpen, setQuickPromptsOpen] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const tempSeqRef = useRef(0);
 
   const scrollToBottom = useCallback(() => {
@@ -277,7 +278,7 @@ export function ChatShell() {
     if (!trimmed || isTyping) return;
 
     setErrorState(null);
-    setAttachmentSheetOpen(false);
+    setUploadModalOpen(false);
     tempSeqRef.current += 1;
     const tempId = `temp-${tempSeqRef.current}`;
     const optimisticUser: ClientMessage = {
@@ -378,13 +379,7 @@ export function ChatShell() {
     }
   };
 
-  const handleResumeFileChange = async (
-    e: React.ChangeEvent<HTMLInputElement>,
-  ) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-
+  const handleResumeUploadFile = async (file: File) => {
     setErrorState(null);
     setUploadingResume(true);
     try {
@@ -419,7 +414,7 @@ export function ChatShell() {
       setRedactedCount(data.redactedCount ?? 0);
       setProfileModalKey((k) => k + 1);
       setProfileModalOpen(true);
-      setAttachmentSheetOpen(false);
+      setUploadModalOpen(false);
     } catch (err) {
       setErrorState({
         message:
@@ -463,7 +458,7 @@ export function ChatShell() {
       setRedactedCount(data.redactedCount ?? 0);
       setProfileModalKey((k) => k + 1);
       setProfileModalOpen(true);
-      setAttachmentSheetOpen(false);
+      setUploadModalOpen(false);
     } catch (err) {
       setErrorState({
         message:
@@ -505,7 +500,7 @@ export function ChatShell() {
         setTimeout(scrollToBottom, 40);
       }
       setProfileModalOpen(false);
-      setAttachmentSheetOpen(false);
+      setUploadModalOpen(false);
     } catch (err) {
       setErrorState({
         message:
@@ -551,13 +546,30 @@ export function ChatShell() {
 
   const filteredConversations = useMemo(() => {
     const q = sidebarSearch.trim().toLowerCase();
-    if (!q) return conversations;
-    return conversations.filter(
-      (c) =>
+    return conversations.filter((c) => {
+      if (sidebarFilter === "jobs") {
+        const preview = (c.lastMessagePreview ?? "").toLowerCase();
+        const isJob =
+          c.questionCategory === "job_matching" ||
+          /\b(resume|job|role|match|skill)\b/.test(preview) ||
+          /\b(resume|job)\b/i.test(c.title);
+        if (!isJob) return false;
+      } else if (sidebarFilter === "programmes") {
+        const preview = (c.lastMessagePreview ?? "").toLowerCase();
+        const isProg =
+          c.questionCategory === "program_info" ||
+          /\b(fde|accelerator|fee|cohort|curriculum|alumnx|prize)\b/.test(
+            `${c.title.toLowerCase()} ${preview}`,
+          );
+        if (!isProg) return false;
+      }
+      if (!q) return true;
+      return (
         c.title.toLowerCase().includes(q) ||
-        (c.lastMessagePreview ?? "").toLowerCase().includes(q),
-    );
-  }, [conversations, sidebarSearch]);
+        (c.lastMessagePreview ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [conversations, sidebarSearch, sidebarFilter]);
 
   const visibleMessages = useMemo(() => {
     const q = chatSearchQuery.trim().toLowerCase();
@@ -567,40 +579,147 @@ export function ChatShell() {
 
   const activeConversation = conversations.find((c) => c.id === activeId) ?? null;
 
+  const handleCanvasDragOver = (e: React.DragEvent<HTMLElement>) => {
+    if (e.dataTransfer.types.includes("Files")) {
+      e.preventDefault();
+      setCanvasDragOver(true);
+    }
+  };
+
+  const handleCanvasDragLeave = (e: React.DragEvent<HTMLElement>) => {
+    if (e.currentTarget === e.target) {
+      setCanvasDragOver(false);
+    }
+  };
+
+  const handleCanvasDrop = (e: React.DragEvent<HTMLElement>) => {
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      e.preventDefault();
+      setCanvasDragOver(false);
+      setUploadModalOpen(true);
+      const file = e.dataTransfer.files[0];
+      if (file) {
+        const lower = file.name.toLowerCase();
+        if (lower.endsWith(".pdf") || lower.endsWith(".docx")) {
+          void handleResumeUploadFile(file);
+        }
+      }
+    }
+  };
+
   return (
     <div className="flex h-[100dvh] w-full overflow-hidden bg-[var(--cairn-canvas)] text-[var(--cairn-text)]">
-      {/* Left Sidebar: Chat list (30%, min 320px on desktop) */}
+      {/* Far-left WhatsApp Web / Desktop Navigation Rail */}
+      <nav
+        aria-label="Workspace navigation"
+        className="hidden w-[62px] shrink-0 flex-col items-center justify-between border-r border-[var(--cairn-border)] bg-[var(--cairn-rail)] py-3 md:flex"
+      >
+        <div className="flex flex-col items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setMobilePane("list")}
+            title="Chats"
+            aria-label="Chats"
+            className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white transition-colors hover:bg-white/15"
+          >
+            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 3C6.48 3 2 6.82 2 11.5c0 2.38 1.15 4.53 3.01 6.07L4 21l3.9-1.56c1.27.36 2.66.56 4.1.56 5.52 0 10-3.82 10-8.5S17.52 3 12 3z" />
+            </svg>
+            {conversations.length > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#25d366] px-1 text-[10px] font-bold text-[#0b141a]">
+                {conversations.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setUploadModalOpen(true)}
+            title="Upload resume & match jobs"
+            aria-label="Open resume upload dialog"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-[#aebac1] transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5z" />
+              <path d="M14 3v5h5M9 13h6M9 17h4" strokeLinecap="round" />
+            </svg>
+          </button>
+
+          <Link
+            href="/"
+            title="Project Home"
+            aria-label="Project Home"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-[#aebac1] transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5.5v-6.5h-5V21H4a1 1 0 01-1-1v-9.5z" strokeLinejoin="round" />
+            </svg>
+          </Link>
+        </div>
+
+        <div className="flex flex-col items-center gap-3">
+          <Link
+            href="/admin"
+            title="Admin Dashboard"
+            aria-label="Admin Dashboard"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-[#aebac1] transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" strokeLinecap="round" />
+            </svg>
+          </Link>
+
+          <button
+            type="button"
+            onClick={() => setDeleteDialogOpen(true)}
+            title="Delete my session data"
+            aria-label="Delete session data"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-[#aebac1] transition-colors hover:bg-red-500/15 hover:text-red-300"
+          >
+            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M3 6h18M8 6V4h8v2M6 6l1 14a1 1 0 001 1h8a1 1 0 001-1l1-14" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+
+          <div
+            title="Alumnx AI Labs"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-xs font-extrabold text-[#5b21b6]"
+          >
+            A
+          </div>
+        </div>
+      </nav>
+
+      {/* Middle Sidebar: WhatsApp Chats List Panel */}
       <aside
         className={`${
           mobilePane === "list" ? "flex" : "hidden"
-        } w-full flex-col border-r border-[var(--cairn-border)] bg-[var(--cairn-surface)] md:flex md:w-[30%] md:min-w-[320px] md:max-w-[420px]`}
+        } w-full flex-col border-r border-[var(--cairn-border)] bg-[var(--cairn-sidebar)] md:flex md:w-[330px] lg:w-[375px]`}
       >
-        <div className="flex h-14 items-center justify-between bg-[var(--cairn-header)] px-4 text-white">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-base font-extrabold text-[#5b21b6] shadow-xs">
-              A
-            </div>
-            <div>
-              <h1 className="text-sm font-semibold leading-tight">Cairn</h1>
-              <p className="text-[11px] opacity-80">Alumnx AI Labs</p>
-            </div>
+        <div className="flex h-[59px] items-center justify-between px-4">
+          <h1 className="text-xl font-bold tracking-tight text-white">Chats</h1>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleNewChat}
+              aria-label="New chat"
+              title="New chat"
+              className="flex h-9 items-center gap-1.5 rounded-lg bg-[#00a884] px-2.5 text-xs font-semibold text-[#0b141a] transition-colors hover:bg-[#25d366] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#25d366]"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M10 4v12M4 10h12" strokeLinecap="round" />
+              </svg>
+              <span className="hidden sm:inline">New chat</span>
+            </button>
           </div>
-          <Button
-            size="sm"
-            variant="secondary"
-            onPress={handleNewChat}
-            className="rounded-full bg-white/15 px-3 text-xs font-medium text-white hover:bg-white/25"
-          >
-            New chat
-          </Button>
         </div>
 
-        <div className="border-b border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-2.5">
+        <div className="space-y-2.5 px-3 pb-2.5">
           <label className="sr-only" htmlFor="sidebar-search">
             Search conversations
           </label>
-          <div className="flex items-center gap-2 rounded-full bg-[var(--cairn-canvas)] px-3 py-1.5">
-            <svg className="h-3.5 w-3.5 shrink-0 text-[var(--cairn-text-muted)]" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
+          <div className="flex items-center gap-2.5 rounded-full bg-[var(--cairn-elevated)] px-3.5 py-2">
+            <svg className="h-4 w-4 shrink-0 text-[var(--cairn-text-muted)]" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
               <circle cx="9" cy="9" r="6" />
               <path d="M14 14l4 4" strokeLinecap="round" />
             </svg>
@@ -609,9 +728,36 @@ export function ChatShell() {
               type="search"
               value={sidebarSearch}
               onChange={(e) => setSidebarSearch(e.target.value)}
-              placeholder="Search or start new chat"
-              className="w-full bg-transparent text-xs outline-none placeholder:text-[var(--cairn-text-muted)]"
+              placeholder="Search or start a new chat"
+              className="w-full bg-transparent text-xs text-[#e9edef] outline-none placeholder:text-[var(--cairn-text-muted)]"
             />
+          </div>
+
+          {/* WhatsApp Desktop-style Filter Pills */}
+          <div className="flex items-center gap-1.5">
+            {(
+              [
+                { id: "all", label: "All" },
+                { id: "programmes", label: "Programmes" },
+                { id: "jobs", label: "Resumes & Jobs" },
+              ] as const
+            ).map((pill) => {
+              const active = sidebarFilter === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setSidebarFilter(pill.id)}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                    active
+                      ? "bg-[#00a884]/25 text-[#25d366]"
+                      : "bg-[var(--cairn-elevated)] text-[var(--cairn-text-muted)] hover:bg-[#2a3942] hover:text-[#e9edef]"
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -622,8 +768,8 @@ export function ChatShell() {
             </div>
           ) : filteredConversations.length === 0 ? (
             <div className="p-6 text-center text-xs text-[var(--cairn-text-muted)]">
-              {sidebarSearch
-                ? "No chats match your search."
+              {sidebarSearch || sidebarFilter !== "all"
+                ? "No chats match this filter."
                 : "No conversations yet. Send a question to start."}
             </div>
           ) : (
@@ -641,23 +787,34 @@ export function ChatShell() {
                         setActiveId(conv.id);
                         setMobilePane("chat");
                       }}
-                      className={`w-full px-4 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--cairn-accent)] ${
+                      className={`flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--cairn-accent)] ${
                         selected
-                          ? "bg-[var(--cairn-accent)]/12"
-                          : "hover:bg-black/5 dark:hover:bg-white/5"
+                          ? "bg-[#2a3942]"
+                          : "hover:bg-[var(--cairn-elevated)]/65"
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-sm font-medium">
-                          {conv.title}
-                        </span>
-                        <span className="shrink-0 text-[11px] text-[var(--cairn-text-muted)]">
-                          {formatShortTime(conv.updatedAt)}
-                        </span>
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-sm font-extrabold text-[#5b21b6]">
+                        A
                       </div>
-                      <p className="mt-0.5 truncate text-xs text-[var(--cairn-text-muted)]">
-                        {conv.lastMessagePreview ?? "Empty conversation"}
-                      </p>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-sm font-medium text-[#e9edef]">
+                            {conv.title}
+                          </span>
+                          <span className="shrink-0 text-[11px] text-[var(--cairn-text-muted)]">
+                            {formatShortTime(conv.updatedAt)}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1 text-xs text-[var(--cairn-text-muted)]">
+                          <svg className="h-3.5 w-3.5 shrink-0 text-[var(--cairn-tick-read)]" viewBox="0 0 20 16" fill="none" stroke="currentColor" strokeWidth="1.9">
+                            <path d="M2 8.5L5.2 11.5L11.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
+                            <path d="M7.5 8.5L10.7 11.5L17.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                          <p className="truncate">
+                            {conv.lastMessagePreview ?? "Empty conversation"}
+                          </p>
+                        </div>
+                      </div>
                     </button>
                   </li>
                 );
@@ -667,29 +824,40 @@ export function ChatShell() {
         </div>
 
         <div className="flex items-center justify-between border-t border-[var(--cairn-border)] px-3 py-2.5 text-xs">
-          <Link
-            href="/admin"
-            className="rounded px-2 py-1 font-medium text-[var(--cairn-header)] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] dark:text-[var(--cairn-accent)] dark:hover:bg-white/10"
-          >
-            Admin Dashboard
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/"
+              className="rounded px-2 py-1 font-medium text-[#aebac1] hover:bg-white/5 hover:text-white"
+            >
+              Home
+            </Link>
+            <Link
+              href="/admin"
+              className="rounded px-2 py-1 font-medium text-[#25d366] hover:bg-white/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)]"
+            >
+              Admin Dashboard
+            </Link>
+          </div>
           <button
             type="button"
             onClick={() => setDeleteDialogOpen(true)}
-            className="rounded px-2 py-1 font-medium text-red-600 hover:bg-red-500/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+            className="rounded px-2 py-1 font-medium text-red-400 hover:bg-red-500/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
           >
             Delete my data
           </button>
         </div>
       </aside>
 
-      {/* Right Pane: Active conversation (70% on desktop, full on mobile) */}
+      {/* Right Pane: Active WhatsApp Desktop Conversation */}
       <section
+        onDragOver={handleCanvasDragOver}
+        onDragLeave={handleCanvasDragLeave}
+        onDrop={handleCanvasDrop}
         className={`${
           mobilePane === "chat" ? "flex" : "hidden"
         } cairn-chat-bg relative flex-1 flex-col md:flex`}
       >
-        <header className="relative z-20 flex h-14 shrink-0 items-center justify-between bg-[var(--cairn-header)] px-2.5 text-white shadow-xs sm:px-4">
+        <header className="relative z-20 flex h-[59px] shrink-0 items-center justify-between border-b border-[var(--cairn-border)] bg-[var(--cairn-header)] px-2.5 text-[#e9edef] sm:px-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
@@ -701,14 +869,14 @@ export function ChatShell() {
                 <path d="M15 10H5M9.5 5.5L5 10l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </button>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-base font-extrabold text-[#5b21b6] shadow-xs">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-base font-extrabold text-[#5b21b6] shadow-xs">
               A
             </div>
             <div className="min-w-0">
-              <h2 className="truncate text-[15px] font-semibold leading-tight">
+              <h2 className="truncate text-[15px] font-semibold leading-tight text-white">
                 {activeConversation?.title ?? "Alumnx AI Labs Assistant"}
               </h2>
-              <p className="text-[11px] opacity-85" aria-live="polite">
+              <p className="text-[11px] text-[#8696a0]" aria-live="polite">
                 {isTyping ? "typing..." : "online"}
               </p>
             </div>
@@ -722,7 +890,7 @@ export function ChatShell() {
                   setProfileModalKey((k) => k + 1);
                   setProfileModalOpen(true);
                 }}
-                className="hidden rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium hover:bg-white/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-white sm:inline-flex"
+                className="hidden rounded-full bg-[#00a884]/20 px-3 py-1 text-[11px] font-medium text-[#25d366] hover:bg-[#00a884]/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00a884] sm:inline-flex"
               >
                 Resume ({resumeProfile.skills.length})
               </button>
@@ -734,7 +902,7 @@ export function ChatShell() {
                 setChatSearchQuery("");
               }}
               aria-label="Search in conversation"
-              className="rounded-full p-2 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className="rounded-full p-2 text-[#aebac1] hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
               <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
                 <circle cx="9" cy="9" r="6" />
@@ -747,7 +915,7 @@ export function ChatShell() {
                 type="button"
                 onClick={() => setHeaderMenuOpen((v) => !v)}
                 aria-label="Chat options"
-                className="rounded-full p-2 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                className="rounded-full p-2 text-[#aebac1] hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
               >
                 <svg className="h-4 w-4" viewBox="0 0 16 16" fill="currentColor">
                   <circle cx="8" cy="3" r="1.4" />
@@ -757,14 +925,14 @@ export function ChatShell() {
               </button>
 
               {headerMenuOpen && (
-                <div className="absolute right-0 top-11 z-30 w-52 rounded-xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] py-1.5 text-xs text-[var(--cairn-text)] shadow-lg">
+                <div className="absolute right-0 top-11 z-30 w-56 rounded-xl border border-[var(--cairn-border)] bg-[#233138] py-1.5 text-xs text-[#e9edef] shadow-2xl">
                   <button
                     type="button"
                     onClick={() => {
                       setHeaderMenuOpen(false);
                       handleNewChat();
                     }}
-                    className="block w-full px-4 py-2 text-left hover:bg-black/5 dark:hover:bg-white/5"
+                    className="block w-full px-4 py-2 text-left hover:bg-white/5"
                   >
                     New chat
                   </button>
@@ -772,9 +940,9 @@ export function ChatShell() {
                     type="button"
                     onClick={() => {
                       setHeaderMenuOpen(false);
-                      setAttachmentSheetOpen(true);
+                      setUploadModalOpen(true);
                     }}
-                    className="block w-full px-4 py-2 text-left hover:bg-black/5 dark:hover:bg-white/5"
+                    className="block w-full px-4 py-2 text-left hover:bg-white/5"
                   >
                     Upload resume &amp; match jobs
                   </button>
@@ -786,7 +954,7 @@ export function ChatShell() {
                         setProfileModalKey((k) => k + 1);
                         setProfileModalOpen(true);
                       }}
-                      className="block w-full px-4 py-2 text-left hover:bg-black/5 dark:hover:bg-white/5"
+                      className="block w-full px-4 py-2 text-left hover:bg-white/5"
                     >
                       Edit resume profile ({resumeProfile.skills.length})
                     </button>
@@ -798,15 +966,22 @@ export function ChatShell() {
                         setHeaderMenuOpen(false);
                         finishConversation(activeId);
                       }}
-                      className="block w-full px-4 py-2 text-left hover:bg-black/5 dark:hover:bg-white/5"
+                      className="block w-full px-4 py-2 text-left hover:bg-white/5"
                     >
                       End &amp; evaluate chat
                     </button>
                   )}
                   <Link
+                    href="/"
+                    onClick={() => setHeaderMenuOpen(false)}
+                    className="block w-full px-4 py-2 text-left hover:bg-white/5"
+                  >
+                    Project Home
+                  </Link>
+                  <Link
                     href="/admin"
                     onClick={() => setHeaderMenuOpen(false)}
-                    className="block w-full px-4 py-2 text-left hover:bg-black/5 dark:hover:bg-white/5"
+                    className="block w-full px-4 py-2 text-left hover:bg-white/5"
                   >
                     Admin Dashboard
                   </Link>
@@ -816,7 +991,7 @@ export function ChatShell() {
                       setHeaderMenuOpen(false);
                       setDeleteDialogOpen(true);
                     }}
-                    className="block w-full px-4 py-2 text-left text-red-600 hover:bg-red-500/10"
+                    className="block w-full px-4 py-2 text-left text-red-400 hover:bg-red-500/10"
                   >
                     Delete my data
                   </button>
@@ -826,6 +1001,19 @@ export function ChatShell() {
           </div>
         </header>
 
+        {canvasDragOver && (
+          <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-[#0b141a]/85 backdrop-blur-xs">
+            <div className="rounded-2xl border-2 border-dashed border-[#25d366] bg-[#111b21] px-8 py-6 text-center shadow-2xl">
+              <p className="text-base font-semibold text-[#25d366]">
+                Drop PDF or DOCX resume to analyze &amp; match Alumnx jobs
+              </p>
+              <p className="mt-1 text-xs text-[#8696a0]">
+                Parsed in memory · Personal identifiers automatically redacted
+              </p>
+            </div>
+          </div>
+        )}
+
         {chatSearchOpen && (
           <div className="flex items-center gap-2 border-b border-[var(--cairn-border)] bg-[var(--cairn-surface)] px-4 py-2">
             <input
@@ -833,7 +1021,7 @@ export function ChatShell() {
               value={chatSearchQuery}
               onChange={(e) => setChatSearchQuery(e.target.value)}
               placeholder="Search messages in this chat..."
-              className="flex-1 rounded-lg border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-3 py-1 text-sm outline-none focus:border-[var(--cairn-accent)]"
+              className="flex-1 rounded-lg border border-[var(--cairn-border)] bg-[var(--cairn-elevated)] px-3 py-1.5 text-sm text-[#e9edef] outline-none focus:border-[var(--cairn-accent)]"
             />
             <Button
               size="sm"
@@ -853,8 +1041,8 @@ export function ChatShell() {
             role="alert"
             className={`flex items-center justify-between gap-2 px-4 py-2 text-xs ${
               errorState.rateLimited
-                ? "bg-amber-500/15 text-amber-900 dark:text-amber-200"
-                : "bg-red-500/15 text-red-900 dark:text-red-200"
+                ? "bg-amber-500/15 text-amber-200"
+                : "bg-red-500/15 text-red-200"
             }`}
           >
             <span>{errorState.message}</span>
@@ -872,40 +1060,53 @@ export function ChatShell() {
         <div
           ref={scrollRef}
           onScroll={handleScroll}
-          className="flex-1 overflow-y-auto px-3 py-4 sm:px-6"
+          className="flex-1 overflow-y-auto px-3 py-4 sm:px-8"
         >
           {messagesLoading ? (
-            <div className="mx-auto max-w-md rounded-xl bg-[var(--cairn-surface)] p-4 text-center text-xs text-[var(--cairn-text-muted)] shadow-xs">
+            <div className="mx-auto max-w-md rounded-xl bg-[var(--cairn-incoming)] p-4 text-center text-xs text-[var(--cairn-text-muted)] shadow-xs">
               Loading conversation...
             </div>
           ) : visibleMessages.length === 0 ? (
-            <div className="mx-auto mt-6 max-w-lg rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5 shadow-xs">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--cairn-accent)]">
-                Welcome to Cairn
-              </p>
-              <h3 className="mt-1 text-base font-semibold">
-                Ask anything about Alumnx AI Labs
-              </h3>
-              <p className="mt-1 text-xs text-[var(--cairn-text-muted)]">
-                Every answer is grounded in the official Alumnx knowledge base. If something is not documented, I&apos;ll say so honestly.
-              </p>
+            <div className="mx-auto mt-4 flex max-w-md flex-col items-start">
+              <div className="mb-3 self-center">
+                <span className="rounded-lg bg-[#182229] px-3 py-1 text-[11px] font-medium text-[var(--cairn-text-muted)] shadow-xs">
+                  Today
+                </span>
+              </div>
 
-              <div className="mt-4 space-y-2">
+              {/* WhatsApp Business-style Welcome Bubble + Stacked Action Buttons */}
+              <div className="cairn-bubble-enter cairn-tail-left relative w-full rounded-lg rounded-tl-none bg-[var(--cairn-incoming)] px-4 py-3.5 shadow-sm">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#25d366]">
+                  Alumnx AI Labs Assistant
+                </p>
+                <h3 className="mt-1 text-base font-semibold text-white">
+                  Ask anything about Alumnx AI Labs
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-[#a8b6be]">
+                  Every answer is grounded in the official Alumnx knowledge base. Upload your resume to find matched Alumnx roles with live scoring.
+                </p>
+                <p className="mt-1.5 text-right text-[10px] text-[var(--cairn-text-muted)]">
+                  Grounded · PII-safe
+                </p>
+              </div>
+
+              <div className="mt-1.5 flex w-full flex-col gap-1">
                 {STARTER_QUESTIONS.map((q) => (
                   <button
                     key={q}
                     type="button"
                     onClick={() => void sendMessageText(q)}
-                    className="block w-full rounded-xl border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-3.5 py-2.5 text-left text-xs font-medium transition-colors hover:border-[var(--cairn-accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)]"
+                    className="flex w-full items-center justify-between gap-2 rounded-lg bg-[var(--cairn-incoming)] px-4 py-2.5 text-left text-xs font-medium text-[#53bdeb] shadow-xs transition-colors hover:bg-[#2a3942] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)]"
                   >
-                    {q}
+                    <span>{q}</span>
+                    <span aria-hidden="true" className="text-[var(--cairn-text-muted)]">-&gt;</span>
                   </button>
                 ))}
               </div>
 
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--cairn-border)] pt-3">
+              <div className="mt-3 flex w-full flex-wrap items-center justify-between gap-2 rounded-lg bg-[#182229]/90 px-3.5 py-2.5">
                 <span className="text-xs text-[var(--cairn-text-muted)]">
-                  Want to match roles with a resume?
+                  Match roles with your resume:
                 </span>
                 <div className="flex items-center gap-2">
                   <Button
@@ -913,13 +1114,15 @@ export function ChatShell() {
                     variant="secondary"
                     onPress={() => void handleTrySampleResume()}
                     isDisabled={uploadingResume}
+                    className="rounded-full bg-[var(--cairn-elevated)] text-[#e9edef] hover:bg-[#2a3942]"
                   >
                     {uploadingResume ? "Loading..." : "Try a sample resume"}
                   </Button>
                   <Button
                     size="sm"
                     variant="primary"
-                    onPress={() => setAttachmentSheetOpen(true)}
+                    onPress={() => setUploadModalOpen(true)}
+                    className="rounded-full bg-[#00a884] font-semibold text-[#0b141a] hover:bg-[#25d366]"
                   >
                     Upload PDF/DOCX
                   </Button>
@@ -940,7 +1143,7 @@ export function ChatShell() {
                   <React.Fragment key={msg.id}>
                     {showDateChip && (
                       <div className="my-3 flex justify-center">
-                        <span className="rounded-lg bg-[var(--cairn-surface)] px-3 py-1 text-[11px] font-medium text-[var(--cairn-text-muted)] shadow-xs">
+                        <span className="rounded-lg bg-[#182229] px-3 py-1 text-[11px] font-medium text-[var(--cairn-text-muted)] shadow-xs">
                           {dateLabel}
                         </span>
                       </div>
@@ -955,7 +1158,7 @@ export function ChatShell() {
                       }}
                       onFeedback={(m, fb) => void handleFeedback(m, fb)}
                       onTrackEvent={trackFunnelEvent}
-                      onOpenAttachments={() => setAttachmentSheetOpen(true)}
+                      onOpenAttachments={() => setUploadModalOpen(true)}
                       onTrySampleResume={() => void handleTrySampleResume()}
                     />
                   </React.Fragment>
@@ -971,7 +1174,7 @@ export function ChatShell() {
             type="button"
             onClick={scrollToBottom}
             aria-label="Scroll to latest message"
-            className="absolute bottom-20 right-5 flex h-9 w-9 items-center justify-center rounded-full border border-[var(--cairn-border)] bg-[var(--cairn-surface)] shadow-md hover:bg-[var(--cairn-canvas)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)]"
+            className="absolute bottom-20 right-5 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--cairn-border)] bg-[var(--cairn-elevated)] text-[#aebac1] shadow-md hover:bg-[#2a3942] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)]"
           >
             <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M3.5 6L8 10.5L12.5 6" strokeLinecap="round" strokeLinejoin="round" />
@@ -979,88 +1182,11 @@ export function ChatShell() {
           </button>
         )}
 
-        {/* Attachment sheet */}
-        {attachmentSheetOpen && (
-          <div className="mx-3 mb-2 space-y-2.5 rounded-xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-3.5 text-xs shadow-md sm:mx-6">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold">Resume Upload &amp; Alumnx Jobs</span>
-              <button
-                type="button"
-                onClick={() => setAttachmentSheetOpen(false)}
-                className="text-[var(--cairn-text-muted)] underline"
-              >
-                Close
-              </button>
-            </div>
-
-            <p className="rounded-lg bg-[var(--cairn-canvas)] p-2 text-[11px] text-[var(--cairn-text-muted)]">
-              Privacy notice: Uploaded PDF/DOCX files (max 4 MB) are parsed in memory and never stored. Name, email, phone, address, and personal links are redacted before analysis; redacted text is processed by Gemini through the Alumnx relay and may be logged.
-            </p>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-              onChange={(e) => void handleResumeFileChange(e)}
-              className="hidden"
-            />
-
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                variant="primary"
-                onPress={() => fileInputRef.current?.click()}
-                isDisabled={uploadingResume}
-              >
-                {uploadingResume ? "Parsing resume..." : "Choose PDF / DOCX"}
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                onPress={() => void handleTrySampleResume()}
-                isDisabled={uploadingResume}
-              >
-                Try sample resume (fictional)
-              </Button>
-              {resumeProfile && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onPress={() => {
-                    setProfileModalKey((k) => k + 1);
-                    setProfileModalOpen(true);
-                  }}
-                >
-                  Edit profile &amp; match jobs
-                </Button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 border-t border-[var(--cairn-border)] pt-2">
-              <input
-                type="text"
-                value={quickJobKeyword}
-                onChange={(e) => setQuickJobKeyword(e.target.value)}
-                placeholder="Search Alumnx Jobs by keyword (e.g. AI Engineer)"
-                className="flex-1 rounded-lg border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-3 py-1.5 text-xs outline-none focus:border-[var(--cairn-accent)]"
-              />
-              <Button
-                size="sm"
-                variant="secondary"
-                isDisabled={matchingJobs || (!quickJobKeyword.trim() && !resumeProfile)}
-                onPress={() => void runJobMatch(quickJobKeyword.trim())}
-              >
-                {matchingJobs ? "Searching..." : "Find Jobs"}
-              </Button>
-            </div>
-          </div>
-        )}
-
         {/* Quick starter prompts sheet */}
         {quickPromptsOpen && (
-          <div className="mx-2.5 mb-2 rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-3 text-xs shadow-md sm:mx-4">
+          <div className="mx-2.5 mb-2 rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-elevated)] p-3 text-xs shadow-xl sm:mx-4">
             <div className="mb-2 flex items-center justify-between">
-              <span className="font-semibold">Quick Questions</span>
+              <span className="font-semibold text-white">Quick Questions</span>
               <button
                 type="button"
                 onClick={() => setQuickPromptsOpen(false)}
@@ -1078,7 +1204,7 @@ export function ChatShell() {
                     setQuickPromptsOpen(false);
                     void sendMessageText(q);
                   }}
-                  className="rounded-full border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-3 py-1 text-left text-[11px] hover:border-[var(--cairn-accent)]"
+                  className="rounded-full border border-[#2a3942] bg-[#111b21] px-3 py-1.5 text-left text-[11px] text-[#e9edef] hover:border-[var(--cairn-accent)]"
                 >
                   {q}
                 </button>
@@ -1087,21 +1213,37 @@ export function ChatShell() {
           </div>
         )}
 
-        {/* Floating WhatsApp-style Pill Composer */}
+        {/* WhatsApp Web / Desktop Bottom Pill Composer */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void sendMessageText(draft);
           }}
-          className="flex shrink-0 items-center gap-2 px-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] pt-1.5 sm:px-4"
+          className="flex shrink-0 items-center gap-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1.5 sm:px-5"
         >
-          <div className="flex h-11 flex-1 items-center gap-1 rounded-full bg-[var(--cairn-incoming)] px-2.5 shadow-sm ring-1 ring-black/5 dark:ring-white/10">
+          <div className="flex h-11 flex-1 items-center gap-1 rounded-full bg-[var(--cairn-elevated)] px-2.5 shadow-sm ring-1 ring-white/5">
+            <button
+              type="button"
+              onClick={() => setUploadModalOpen(true)}
+              aria-label="Open attachments"
+              title="Upload resume or search jobs"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#aebac1] hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)]"
+            >
+              <svg className="h-5 w-5 -rotate-45" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7">
+                <path
+                  d="M15.5 9.5L9.2 15.8a3.8 3.8 0 01-5.4-5.4l7-7a2.5 2.5 0 013.5 3.5l-6.8 6.8a1.2 1.2 0 01-1.7-1.7l6-6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+
             <button
               type="button"
               onClick={() => setQuickPromptsOpen((v) => !v)}
               aria-label="Quick starter questions"
               title="Quick questions"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--cairn-text-muted)] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] dark:hover:bg-white/10"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#aebac1] hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)]"
             >
               <svg className="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6">
                 <circle cx="10" cy="10" r="7.5" />
@@ -1121,31 +1263,15 @@ export function ChatShell() {
               onChange={(e) => setDraft(e.target.value)}
               placeholder="Type a message"
               disabled={isTyping}
-              className="h-full min-w-0 flex-1 bg-transparent px-1.5 text-sm outline-none placeholder:text-[var(--cairn-text-muted)] disabled:opacity-60"
+              className="h-full min-w-0 flex-1 bg-transparent px-1.5 text-sm text-[#e9edef] outline-none placeholder:text-[var(--cairn-text-muted)] disabled:opacity-60"
             />
 
             <button
               type="button"
-              onClick={() => setAttachmentSheetOpen((v) => !v)}
-              aria-label="Open attachments"
-              title="Attach resume or search jobs"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--cairn-text-muted)] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] dark:hover:bg-white/10"
-            >
-              <svg className="h-5 w-5 -rotate-45" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7">
-                <path
-                  d="M15.5 9.5L9.2 15.8a3.8 3.8 0 01-5.4-5.4l7-7a2.5 2.5 0 013.5 3.5l-6.8 6.8a1.2 1.2 0 01-1.7-1.7l6-6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setAttachmentSheetOpen(true)}
+              onClick={() => setUploadModalOpen(true)}
               aria-label="Resume and job matcher"
               title="Upload PDF/DOCX resume"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--cairn-text-muted)] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] dark:hover:bg-white/10"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#aebac1] hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)]"
             >
               <svg className="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6">
                 <path d="M5.5 3.5h6l3.5 3.5v9.5a1 1 0 01-1 1h-8.5a1 1 0 01-1-1v-12a1 1 0 011-1z" />
@@ -1159,7 +1285,7 @@ export function ChatShell() {
             type="submit"
             disabled={!draft.trim() || isTyping}
             aria-label="Send message"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--cairn-accent)] text-white shadow-sm transition-all hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] disabled:opacity-60"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--cairn-accent)] text-[#0b141a] shadow-sm transition-all hover:bg-[#25d366] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] disabled:opacity-55"
           >
             <svg className="h-5 w-5 translate-x-0.5" viewBox="0 0 20 20" fill="currentColor">
               <path d="M2.5 3.2l15 6.8-15 6.8 2.4-5.3L12 10 4.9 8.5 2.5 3.2z" />
@@ -1167,6 +1293,21 @@ export function ChatShell() {
           </button>
         </form>
       </section>
+
+      <ResumeUploadModal
+        isOpen={uploadModalOpen}
+        isUploading={uploadingResume}
+        isMatchingJobs={matchingJobs}
+        resumeProfile={resumeProfile}
+        onClose={() => setUploadModalOpen(false)}
+        onUploadFile={handleResumeUploadFile}
+        onTrySampleResume={handleTrySampleResume}
+        onOpenEditProfile={() => {
+          setProfileModalKey((k) => k + 1);
+          setProfileModalOpen(true);
+        }}
+        onSearchJobs={runJobMatch}
+      />
 
       <MessageInfoModal
         message={infoMessage}
@@ -1189,7 +1330,7 @@ export function ChatShell() {
         isDismissable
       >
         <Modal.Container placement="center" size="sm">
-          <Modal.Dialog>
+          <Modal.Dialog className="border border-[#222e35] bg-[#111b21] text-[#e9edef]">
             <Modal.Header>
               <Modal.Heading>Delete your chat data?</Modal.Heading>
             </Modal.Header>

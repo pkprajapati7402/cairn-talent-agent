@@ -147,23 +147,27 @@ export function ChatBubble({
         )}
 
         {!isUser && message.routeTaken === "resume_prompt" && (
-          <div className="mt-2 flex flex-wrap gap-1.5">
+          <div className="mt-2.5 flex flex-col divide-y divide-[#2a3942] overflow-hidden rounded-lg border border-[#2a3942] bg-[#182229]/90">
             {onOpenAttachments && (
               <button
                 type="button"
                 onClick={onOpenAttachments}
-                className="rounded-full bg-[var(--cairn-accent)] px-3 py-1 text-[11px] font-semibold text-white hover:brightness-95"
+                className="flex w-full items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-[#25d366] transition-colors hover:bg-white/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00a884]"
               >
-                Upload PDF / DOCX
+                <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+                  <path d="M10 13V4M10 4L6.5 7.5M10 4l3.5 3.5" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M4 13.5v1.8A1.7 1.7 0 005.7 17h8.6a1.7 1.7 0 001.7-1.7v-1.8" strokeLinecap="round" />
+                </svg>
+                <span>Upload PDF / DOCX</span>
               </button>
             )}
             {onTrySampleResume && (
               <button
                 type="button"
                 onClick={onTrySampleResume}
-                className="rounded-full border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-3 py-1 text-[11px] font-medium hover:border-[var(--cairn-accent)]"
+                className="flex w-full items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-[#e9edef] transition-colors hover:bg-white/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00a884]"
               >
-                Try sample resume
+                <span>Try sample resume</span>
               </button>
             )}
           </div>
@@ -247,7 +251,11 @@ export function ChatBubble({
             </div>
           )}
 
-          <span className="text-[11px] leading-none text-[var(--cairn-text-muted)]">
+          <span
+            className={`text-[11px] leading-none ${
+              isUser ? "text-[#b7d8cf]" : "text-[var(--cairn-text-muted)]"
+            }`}
+          >
             {formatTime(message.createdAt)}
           </span>
           {isUser && <StatusTicks status={message.status} />}

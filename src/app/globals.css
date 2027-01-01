@@ -2,33 +2,21 @@
 @import "@heroui/styles";
 
 :root {
-  --cairn-header: #0f6e5c;
-  --cairn-canvas: #efeae2;
-  --cairn-outgoing: #d9fdd3;
-  --cairn-incoming: #ffffff;
+  --cairn-rail: #202c33;
+  --cairn-sidebar: #111b21;
+  --cairn-header: #202c33;
+  --cairn-canvas: #0b141a;
+  --cairn-outgoing: #005c4b;
+  --cairn-incoming: #202c33;
   --cairn-accent: #00a884;
+  --cairn-accent-bright: #25d366;
   --cairn-tick-read: #53bdeb;
-  --cairn-text: #111b21;
-  --cairn-text-muted: #667781;
-  --cairn-surface: #ffffff;
-  --cairn-border: #e2e6e9;
-  --cairn-pattern-color: rgba(17, 27, 33, 0.045);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --cairn-header: #202c33;
-    --cairn-canvas: #0b141a;
-    --cairn-outgoing: #005c4b;
-    --cairn-incoming: #202c33;
-    --cairn-accent: #00a884;
-    --cairn-tick-read: #53bdeb;
-    --cairn-text: #e9edef;
-    --cairn-text-muted: #8696a0;
-    --cairn-surface: #111b21;
-    --cairn-border: #2a3942;
-    --cairn-pattern-color: rgba(233, 237, 239, 0.035);
-  }
+  --cairn-text: #e9edef;
+  --cairn-text-muted: #8696a0;
+  --cairn-surface: #111b21;
+  --cairn-elevated: #202c33;
+  --cairn-border: #222e35;
+  --cairn-pattern-color: rgba(233, 237, 239, 0.045);
 }
 
 html,
@@ -39,14 +27,25 @@ body {
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
-/* Subtle original geometric dot/diamond canvas texture (no external assets) */
+/* Subtle geometric WhatsApp Web desktop doodle/mosaic canvas texture (zero external assets) */
 .cairn-chat-bg {
   background-color: var(--cairn-canvas);
   background-image:
     radial-gradient(var(--cairn-pattern-color) 1.25px, transparent 1.25px),
-    radial-gradient(var(--cairn-pattern-color) 1.25px, transparent 1.25px);
-  background-size: 28px 28px;
-  background-position: 0 0, 14px 14px;
+    radial-gradient(var(--cairn-pattern-color) 1.1px, transparent 1.1px),
+    linear-gradient(135deg, rgba(0, 168, 132, 0.025) 25%, transparent 25%);
+  background-size: 30px 30px, 30px 30px, 60px 60px;
+  background-position: 0 0, 15px 15px, 0 0;
+}
+
+/* Subtle Aceternity-inspired homepage spotlight & grid */
+.cairn-hero-grid {
+  background-color: #071015;
+  background-image:
+    radial-gradient(ellipse 75% 55% at 50% -10%, rgba(0, 168, 132, 0.24), transparent 70%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 100% 100%, 44px 44px, 44px 44px;
 }
 
 @keyframes cairn-bubble-in {

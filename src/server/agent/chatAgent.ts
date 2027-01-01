@@ -370,7 +370,16 @@ export async function runChatTurn(input: ChatTurnInput): Promise<ChatTurnResult>
     governor.mode !== "limited" &&
     (Boolean(input.llmClient) || readiness.llmConfigured);
 
-  if (!canCallLlm) {
+  const appendContextualFallback = async (params: {
+    reason: string;
+    verifierNotes: string;
+    tokensUsed: {
+      inputTokens: number;
+      outputTokens: number;
+      thoughtsTokens: number;
+      totalTokens: number;
+    };
+  }) => {
     if (savedProfile && isResumeFollowupIntent(safeQuery)) {
       const advisorReply = buildResumeAdvisorReply(
         savedProfile.profile,
@@ -395,8 +404,8 @@ export async function runChatTurn(input: ChatTurnInput): Promise<ChatTurnResult>
           score: h.score,
         })),
         verifierStatus: "pass",
-        verifierNotes: "Contextual skill guidance built from redacted profile & matched jobs",
-        tokensUsed: { inputTokens: 0, outputTokens: 0, thoughtsTokens: 0, totalTokens: 0 },
+        verifierNotes: `Contextual skill guidance built from redacted profile & matched jobs (${params.verifierNotes})`,
+        tokensUsed: params.tokensUsed,
         latencyMs: Date.now() - startMs,
       });
       return {
@@ -408,13 +417,7 @@ export async function runChatTurn(input: ChatTurnInput): Promise<ChatTurnResult>
       };
     }
 
-    const fallback = buildFallbackReply(
-      retrievedHits,
-      false,
-      governor.mode === "limited"
-        ? "Assistant is in limited mode (API budget/rate limit reached) — quoting matched KB passage"
-        : "Limited mode — showing matched KB excerpt",
-    );
+    const fallback = buildFallbackReply(retrievedHits, false, params.reason);
     if (fallback.abstained) {
       await recordKbGap({
         conversationId: input.conversationId,
@@ -432,8 +435,8 @@ export async function runChatTurn(input: ChatTurnInput): Promise<ChatTurnResult>
       routeTaken: "kb_fallback",
       sources: fallback.sources,
       verifierStatus: "pass",
-      verifierNotes: "LLM not configured; deterministic KB fallback",
-      tokensUsed: { inputTokens: 0, outputTokens: 0, thoughtsTokens: 0, totalTokens: 0 },
+      verifierNotes: params.verifierNotes,
+      tokensUsed: params.tokensUsed,
       latencyMs: Date.now() - startMs,
     });
     return {
@@ -443,6 +446,17 @@ export async function runChatTurn(input: ChatTurnInput): Promise<ChatTurnResult>
       abstained: fallback.abstained,
       redactedPiiCount: redaction.redactedCount,
     };
+  };
+
+  if (!canCallLlm) {
+    return appendContextualFallback({
+      reason:
+        governor.mode === "limited"
+          ? "Assistant is in limited mode (API budget/rate limit reached) — quoting matched KB passage"
+          : "Limited mode — showing matched KB excerpt",
+      verifierNotes: "LLM not configured; deterministic KB fallback",
+      tokensUsed: { inputTokens: 0, outputTokens: 0, thoughtsTokens: 0, totalTokens: 0 },
+    });
   }
 
   const client = input.llmClient ?? getLlmClient();
@@ -666,17 +680,8 @@ export async function runChatTurn(input: ChatTurnInput): Promise<ChatTurnResult>
     const reason = isDegradeable
       ? "Assistant is in limited mode (rate limit or budget reached)"
       : "Limited mode (model service temporarily unavailable)";
-    const fallback = buildFallbackReply(retrievedHits, false, reason);
-
-    const assistantMessage = await appendChatMessage({
-      conversationId: input.conversationId,
-      sessionId: input.sessionId,
-      role: "assistant",
-      content: fallback.reply,
-      status: "answered",
-      routeTaken: "kb_fallback",
-      sources: fallback.sources,
-      verifierStatus: "pass",
+    return appendContextualFallback({
+      reason,
       verifierNotes: `${reason}: ${err instanceof Error ? err.message : "error"}`,
       tokensUsed: {
         inputTokens: totalInputTokens,
@@ -684,15 +689,7 @@ export async function runChatTurn(input: ChatTurnInput): Promise<ChatTurnResult>
         thoughtsTokens: totalThoughtsTokens,
         totalTokens,
       },
-      latencyMs: Date.now() - startMs,
     });
-    return {
-      userMessage,
-      assistantMessage,
-      questionCategory,
-      abstained: fallback.abstained,
-      redactedPiiCount: redaction.redactedCount,
-    };
   }
 
   // 5. Deterministic verification

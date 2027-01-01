@@ -1,5 +1,5 @@
-import { ChatShell } from "@/components/chat/ChatShell";
+import { HomeLanding } from "@/components/home/HomeLanding";
 
 export default function HomePage() {
-  return <ChatShell />;
+  return <HomeLanding />;
 }

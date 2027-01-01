@@ -278,15 +278,17 @@ export function AdminDashboard({
 
         <div className="relative w-full max-w-md rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-6 shadow-md">
           <div className="flex items-center justify-between">
-            <span className="rounded-full bg-[var(--cairn-accent)]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--cairn-header)] dark:text-[var(--cairn-accent)]">
+            <span className="rounded-full bg-[var(--cairn-accent)]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#25d366]">
               Admin Only
             </span>
-            <Link
-              href="/"
-              className="text-xs text-[var(--cairn-text-muted)] underline"
-            >
-              Back to Chat
-            </Link>
+            <div className="flex items-center gap-3 text-xs text-[var(--cairn-text-muted)]">
+              <Link href="/" className="underline hover:text-white">
+                Home
+              </Link>
+              <Link href="/chat" className="underline hover:text-white">
+                Back to Chat
+              </Link>
+            </div>
           </div>
           <h1 className="mt-3 text-xl font-semibold">Cairn Analytics Dashboard</h1>
           <p className="mt-1 text-xs text-[var(--cairn-text-muted)]">
@@ -342,6 +344,12 @@ export function AdminDashboard({
           <div className="flex items-center gap-2">
             <Link
               href="/"
+              className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium hover:bg-white/20"
+            >
+              Home
+            </Link>
+            <Link
+              href="/chat"
               className="rounded-lg bg-white/15 px-3 py-1.5 text-xs font-medium hover:bg-white/25"
             >
               Chat App

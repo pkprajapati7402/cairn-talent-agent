@@ -28,8 +28,26 @@ test.describe("Cairn E2E Smoke Test", () => {
 
     await page.goto("/");
     await expect(
+      page.getByRole("heading", { name: /Grounded Alumnx Assistant/i }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: /Admin Dashboard/i }),
+    ).toBeVisible();
+
+    await page.getByRole("link", { name: /Launch WhatsApp Chat/i }).click();
+    await expect(page).toHaveURL(/\/chat$/);
+
+    await expect(
       page.getByRole("heading", { name: /Ask anything about Alumnx AI Labs/i }),
     ).toBeVisible();
+
+    // Verify drag-and-drop Resume Upload dialog opens & closes cleanly
+    await page.getByRole("button", { name: "Upload PDF/DOCX" }).click();
+    await expect(
+      page.getByRole("heading", { name: /Upload Resume & Match Alumnx Jobs/i }),
+    ).toBeVisible();
+    await expect(page.getByText(/Drag & drop your resume here/i)).toBeVisible();
+    await page.getByRole("button", { name: "Close" }).click();
 
     // Tap first starter question
     await page
@@ -61,7 +79,7 @@ test.describe("Cairn E2E Smoke Test", () => {
       })
       .click();
     await expect(
-      page.getByText(/upload your resume in PDF or Word/i),
+      page.locator("section").getByText(/upload your resume in PDF or Word/i),
     ).toBeVisible({ timeout: 15_000 });
 
     await page
@@ -83,7 +101,7 @@ test.describe("Cairn E2E Smoke Test", () => {
       .fill("Can you also share the key skills I should highlight for these roles?");
     await page.getByRole("button", { name: "Send message" }).click();
     await expect(
-      page.getByText(/you can highlight:/i),
+      page.locator("section").getByText(/you can highlight:/i),
     ).toBeVisible({ timeout: 15_000 });
   });
 
@@ -91,7 +109,7 @@ test.describe("Cairn E2E Smoke Test", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 360, height: 800 });
-    await page.goto("/");
+    await page.goto("/chat");
 
     await expect(page.getByLabel("Type a message")).toBeVisible();
     const backBtn = page.getByRole("button", { name: "Back to chat list" });
