@@ -71,6 +71,8 @@ export function ChatShell() {
   const [uploadingResume, setUploadingResume] = useState(false);
   const [matchingJobs, setMatchingJobs] = useState(false);
   const [quickJobKeyword, setQuickJobKeyword] = useState("");
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [quickPromptsOpen, setQuickPromptsOpen] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -546,36 +548,42 @@ export function ChatShell() {
       >
         <div className="flex h-14 items-center justify-between bg-[var(--cairn-header)] px-4 text-white">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--cairn-accent)] font-bold text-white">
-              C
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-base font-extrabold text-[#5b21b6] shadow-xs">
+              A
             </div>
             <div>
               <h1 className="text-sm font-semibold leading-tight">Cairn</h1>
-              <p className="text-[11px] opacity-80">Alumnx AI Assistant</p>
+              <p className="text-[11px] opacity-80">Alumnx AI Labs</p>
             </div>
           </div>
           <Button
             size="sm"
             variant="secondary"
             onPress={handleNewChat}
-            className="bg-white/15 text-white hover:bg-white/25"
+            className="rounded-full bg-white/15 px-3 text-xs font-medium text-white hover:bg-white/25"
           >
             New chat
           </Button>
         </div>
 
-        <div className="border-b border-[var(--cairn-border)] p-2.5">
+        <div className="border-b border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-2.5">
           <label className="sr-only" htmlFor="sidebar-search">
             Search conversations
           </label>
-          <input
-            id="sidebar-search"
-            type="search"
-            value={sidebarSearch}
-            onChange={(e) => setSidebarSearch(e.target.value)}
-            placeholder="Search chats..."
-            className="w-full rounded-lg border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-3 py-1.5 text-sm outline-none focus:border-[var(--cairn-accent)] focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)]"
-          />
+          <div className="flex items-center gap-2 rounded-full bg-[var(--cairn-canvas)] px-3 py-1.5">
+            <svg className="h-3.5 w-3.5 shrink-0 text-[var(--cairn-text-muted)]" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="9" cy="9" r="6" />
+              <path d="M14 14l4 4" strokeLinecap="round" />
+            </svg>
+            <input
+              id="sidebar-search"
+              type="search"
+              value={sidebarSearch}
+              onChange={(e) => setSidebarSearch(e.target.value)}
+              placeholder="Search or start new chat"
+              className="w-full bg-transparent text-xs outline-none placeholder:text-[var(--cairn-text-muted)]"
+            />
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto">
@@ -647,43 +655,34 @@ export function ChatShell() {
       <section
         className={`${
           mobilePane === "chat" ? "flex" : "hidden"
-        } relative flex-1 flex-col md:flex`}
+        } cairn-chat-bg relative flex-1 flex-col md:flex`}
       >
-        <header className="flex h-14 shrink-0 items-center justify-between bg-[var(--cairn-header)] px-3 text-white sm:px-4">
+        <header className="relative z-20 flex h-14 shrink-0 items-center justify-between bg-[var(--cairn-header)] px-2.5 text-white shadow-xs sm:px-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => setMobilePane("list")}
-              className="rounded-lg p-1.5 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white md:hidden"
+              className="rounded-full p-1.5 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white md:hidden"
               aria-label="Back to chat list"
             >
-              <svg className="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M12.5 4.5L7 10l5.5 5.5" strokeLinecap="round" strokeLinejoin="round" />
+              <svg className="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <path d="M15 10H5M9.5 5.5L5 10l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </button>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--cairn-accent)] font-bold">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-base font-extrabold text-[#5b21b6] shadow-xs">
               A
             </div>
             <div className="min-w-0">
-              <h2 className="truncate text-sm font-semibold">
+              <h2 className="truncate text-[15px] font-semibold leading-tight">
                 {activeConversation?.title ?? "Alumnx AI Labs Assistant"}
               </h2>
               <p className="text-[11px] opacity-85" aria-live="polite">
-                {isTyping ? "typing..." : "Answers grounded in Alumnx KB"}
+                {isTyping ? "typing..." : "online"}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            {activeId && messages.length >= 2 && (
-              <button
-                type="button"
-                onClick={() => finishConversation(activeId)}
-                className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium hover:bg-white/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
-              >
-                End chat
-              </button>
-            )}
+          <div className="flex items-center gap-1">
             {resumeProfile && (
               <button
                 type="button"
@@ -691,7 +690,7 @@ export function ChatShell() {
                   setProfileModalKey((k) => k + 1);
                   setProfileModalOpen(true);
                 }}
-                className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium hover:bg-white/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                className="hidden rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium hover:bg-white/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-white sm:inline-flex"
               >
                 Resume ({resumeProfile.skills.length})
               </button>
@@ -703,13 +702,95 @@ export function ChatShell() {
                 setChatSearchQuery("");
               }}
               aria-label="Search in conversation"
-              className="rounded-lg p-2 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className="rounded-full p-2 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
               <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
                 <circle cx="9" cy="9" r="6" />
                 <path d="M14 14l4 4" strokeLinecap="round" />
               </svg>
             </button>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setHeaderMenuOpen((v) => !v)}
+                aria-label="Chat options"
+                className="rounded-full p-2 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                <svg className="h-4 w-4" viewBox="0 0 16 16" fill="currentColor">
+                  <circle cx="8" cy="3" r="1.4" />
+                  <circle cx="8" cy="8" r="1.4" />
+                  <circle cx="8" cy="13" r="1.4" />
+                </svg>
+              </button>
+
+              {headerMenuOpen && (
+                <div className="absolute right-0 top-11 z-30 w-52 rounded-xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] py-1.5 text-xs text-[var(--cairn-text)] shadow-lg">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      handleNewChat();
+                    }}
+                    className="block w-full px-4 py-2 text-left hover:bg-black/5 dark:hover:bg-white/5"
+                  >
+                    New chat
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      setAttachmentSheetOpen(true);
+                    }}
+                    className="block w-full px-4 py-2 text-left hover:bg-black/5 dark:hover:bg-white/5"
+                  >
+                    Upload resume &amp; match jobs
+                  </button>
+                  {resumeProfile && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        setProfileModalKey((k) => k + 1);
+                        setProfileModalOpen(true);
+                      }}
+                      className="block w-full px-4 py-2 text-left hover:bg-black/5 dark:hover:bg-white/5"
+                    >
+                      Edit resume profile ({resumeProfile.skills.length})
+                    </button>
+                  )}
+                  {activeId && messages.length >= 2 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        finishConversation(activeId);
+                      }}
+                      className="block w-full px-4 py-2 text-left hover:bg-black/5 dark:hover:bg-white/5"
+                    >
+                      End &amp; evaluate chat
+                    </button>
+                  )}
+                  <Link
+                    href="/admin"
+                    onClick={() => setHeaderMenuOpen(false)}
+                    className="block w-full px-4 py-2 text-left hover:bg-black/5 dark:hover:bg-white/5"
+                  >
+                    Admin Dashboard
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      setDeleteDialogOpen(true);
+                    }}
+                    className="block w-full px-4 py-2 text-left text-red-600 hover:bg-red-500/10"
+                  >
+                    Delete my data
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
@@ -941,49 +1022,112 @@ export function ChatShell() {
           </div>
         )}
 
-        {/* Composer */}
+        {/* Quick starter prompts sheet */}
+        {quickPromptsOpen && (
+          <div className="mx-2.5 mb-2 rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-3 text-xs shadow-md sm:mx-4">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="font-semibold">Quick Questions</span>
+              <button
+                type="button"
+                onClick={() => setQuickPromptsOpen(false)}
+                className="text-[var(--cairn-text-muted)] underline"
+              >
+                Close
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {STARTER_QUESTIONS.map((q) => (
+                <button
+                  key={`quick-${q}`}
+                  type="button"
+                  onClick={() => {
+                    setQuickPromptsOpen(false);
+                    void sendMessageText(q);
+                  }}
+                  className="rounded-full border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-3 py-1 text-left text-[11px] hover:border-[var(--cairn-accent)]"
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Floating WhatsApp-style Pill Composer */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void sendMessageText(draft);
           }}
-          className="flex shrink-0 items-end gap-2 border-t border-[var(--cairn-border)] bg-[var(--cairn-surface)] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-4"
+          className="flex shrink-0 items-center gap-2 px-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] pt-1.5 sm:px-4"
         >
-          <button
-            type="button"
-            onClick={() => setAttachmentSheetOpen((v) => !v)}
-            aria-label="Open attachments"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--cairn-text-muted)] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] dark:hover:bg-white/10"
-          >
-            <svg className="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <path
-                d="M15.5 9.5L9.2 15.8a3.8 3.8 0 01-5.4-5.4l7-7a2.5 2.5 0 013.5 3.5l-6.8 6.8a1.2 1.2 0 01-1.7-1.7l6-6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
+          <div className="flex h-11 flex-1 items-center gap-1 rounded-full bg-[var(--cairn-incoming)] px-2.5 shadow-sm ring-1 ring-black/5 dark:ring-white/10">
+            <button
+              type="button"
+              onClick={() => setQuickPromptsOpen((v) => !v)}
+              aria-label="Quick starter questions"
+              title="Quick questions"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--cairn-text-muted)] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] dark:hover:bg-white/10"
+            >
+              <svg className="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6">
+                <circle cx="10" cy="10" r="7.5" />
+                <circle cx="7.5" cy="8.5" r="0.8" fill="currentColor" stroke="none" />
+                <circle cx="12.5" cy="8.5" r="0.8" fill="currentColor" stroke="none" />
+                <path d="M7 12c.8 1.2 1.8 1.7 3 1.7s2.2-.5 3-1.7" strokeLinecap="round" />
+              </svg>
+            </button>
 
-          <label className="sr-only" htmlFor="chat-composer">
-            Type a message
-          </label>
-          <input
-            id="chat-composer"
-            type="text"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="Ask about Alumnx programs, fees, curriculum..."
-            disabled={isTyping}
-            className="h-10 flex-1 rounded-full border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-4 text-sm outline-none focus:border-[var(--cairn-accent)] focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] disabled:opacity-60"
-          />
+            <label className="sr-only" htmlFor="chat-composer">
+              Type a message
+            </label>
+            <input
+              id="chat-composer"
+              type="text"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="Type a message"
+              disabled={isTyping}
+              className="h-full min-w-0 flex-1 bg-transparent px-1.5 text-sm outline-none placeholder:text-[var(--cairn-text-muted)] disabled:opacity-60"
+            />
+
+            <button
+              type="button"
+              onClick={() => setAttachmentSheetOpen((v) => !v)}
+              aria-label="Open attachments"
+              title="Attach resume or search jobs"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--cairn-text-muted)] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] dark:hover:bg-white/10"
+            >
+              <svg className="h-5 w-5 -rotate-45" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7">
+                <path
+                  d="M15.5 9.5L9.2 15.8a3.8 3.8 0 01-5.4-5.4l7-7a2.5 2.5 0 013.5 3.5l-6.8 6.8a1.2 1.2 0 01-1.7-1.7l6-6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAttachmentSheetOpen(true)}
+              aria-label="Resume and job matcher"
+              title="Upload PDF/DOCX resume"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--cairn-text-muted)] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] dark:hover:bg-white/10"
+            >
+              <svg className="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6">
+                <path d="M5.5 3.5h6l3.5 3.5v9.5a1 1 0 01-1 1h-8.5a1 1 0 01-1-1v-12a1 1 0 011-1z" />
+                <path d="M11.5 3.5V7H15" />
+                <path d="M7.5 11h5M7.5 13.8h3.5" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
 
           <button
             type="submit"
             disabled={!draft.trim() || isTyping}
             aria-label="Send message"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--cairn-accent)] text-white transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] disabled:opacity-40"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--cairn-accent)] text-white shadow-sm transition-all hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] disabled:opacity-60"
           >
-            <svg className="h-4 w-4 translate-x-0.5" viewBox="0 0 20 20" fill="currentColor">
+            <svg className="h-5 w-5 translate-x-0.5" viewBox="0 0 20 20" fill="currentColor">
               <path d="M2.5 3.2l15 6.8-15 6.8 2.4-5.3L12 10 4.9 8.5 2.5 3.2z" />
             </svg>
           </button>

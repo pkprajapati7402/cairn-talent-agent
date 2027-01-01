@@ -11,7 +11,8 @@
   --cairn-text: #111b21;
   --cairn-text-muted: #667781;
   --cairn-surface: #ffffff;
-  --cairn-border: #d1d7db;
+  --cairn-border: #e2e6e9;
+  --cairn-pattern-color: rgba(17, 27, 33, 0.045);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -26,6 +27,7 @@
     --cairn-text-muted: #8696a0;
     --cairn-surface: #111b21;
     --cairn-border: #2a3942;
+    --cairn-pattern-color: rgba(233, 237, 239, 0.035);
   }
 }
 
@@ -35,6 +37,16 @@ body {
   background-color: var(--cairn-canvas);
   color: var(--cairn-text);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Subtle original geometric dot/diamond canvas texture (no external assets) */
+.cairn-chat-bg {
+  background-color: var(--cairn-canvas);
+  background-image:
+    radial-gradient(var(--cairn-pattern-color) 1.25px, transparent 1.25px),
+    radial-gradient(var(--cairn-pattern-color) 1.25px, transparent 1.25px);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
 }
 
 @keyframes cairn-bubble-in {
@@ -62,9 +74,9 @@ body {
   content: "";
   position: absolute;
   top: 0;
-  right: -6px;
-  width: 8px;
-  height: 10px;
+  right: -7px;
+  width: 9px;
+  height: 12px;
   background: var(--cairn-outgoing);
   clip-path: polygon(0 0, 100% 0, 0 100%);
 }
@@ -73,9 +85,9 @@ body {
   content: "";
   position: absolute;
   top: 0;
-  left: -6px;
-  width: 8px;
-  height: 10px;
+  left: -7px;
+  width: 9px;
+  height: 12px;
   background: var(--cairn-incoming);
   clip-path: polygon(0 0, 100% 0, 100% 100%);
 }

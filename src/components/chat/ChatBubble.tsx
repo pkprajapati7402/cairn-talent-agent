@@ -12,7 +12,7 @@ import type {
 function formatTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
 function StatusTicks({ status }: { status: ClientMessageStatus }) {
@@ -54,7 +54,7 @@ function StatusTicks({ status }: { status: ClientMessageStatus }) {
   }
   return (
     <span title="Answered" aria-label="Answered" className="inline-flex items-center">
-      <svg className="h-3.5 w-4 text-[var(--cairn-tick-read)]" viewBox="0 0 20 16" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <svg className="h-3.5 w-4 text-[var(--cairn-tick-read)]" viewBox="0 0 20 16" fill="none" stroke="currentColor" strokeWidth="1.9">
         <path d="M2 8.5L5.2 11.5L11.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
         <path d="M7.5 8.5L10.7 11.5L17.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
@@ -94,29 +94,16 @@ export function ChatBubble({
   return (
     <div
       className={`flex w-full ${isUser ? "justify-end" : "justify-start"} ${
-        isFirstInGroup ? "mt-2.5" : "mt-0.5"
+        isFirstInGroup ? "mt-2.5" : "mt-1"
       }`}
     >
       <div
-        className={`cairn-bubble-enter relative max-w-[85%] sm:max-w-[72%] rounded-xl px-3 py-2 shadow-xs ${
+        className={`cairn-bubble-enter relative max-w-[85%] sm:max-w-[74%] rounded-lg px-3 py-2 shadow-[0_1px_1.5px_rgba(11,20,26,0.13)] ${
           isUser
             ? `bg-[var(--cairn-outgoing)] ${isFirstInGroup ? "rounded-tr-none cairn-tail-right" : ""}`
             : `bg-[var(--cairn-incoming)] ${isFirstInGroup ? "rounded-tl-none cairn-tail-left" : ""}`
         }`}
       >
-        {!isUser && message.sources && message.sources.length > 0 && (
-          <div className="mb-1.5 flex flex-wrap gap-1">
-            {message.sources.slice(0, 3).map((src) => (
-              <span
-                key={src.chunkId}
-                className="rounded-full bg-[var(--cairn-accent)]/15 px-2 py-0.5 text-[10px] font-medium text-[var(--cairn-header)] dark:text-[var(--cairn-accent)]"
-              >
-                Sec {src.section}
-              </span>
-            ))}
-          </div>
-        )}
-
         <SafeMessageText text={message.content} />
 
         {!isUser && message.jobs && message.jobs.length > 0 && (
@@ -127,62 +114,73 @@ export function ChatBubble({
           />
         )}
 
-        <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1">
-          {!isUser && onInspectInfo && (
-            <button
-              type="button"
-              onClick={() => onInspectInfo(message)}
-              className="mr-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--cairn-text-muted)] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] dark:hover:bg-white/10"
-              aria-label="Message info"
-            >
-              <svg className="h-3 w-3" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
-                <circle cx="8" cy="8" r="6.5" />
-                <path d="M8 7v4M8 4.8v.4" strokeLinecap="round" />
-              </svg>
-              <span>Info</span>
-            </button>
-          )}
+        <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5">
+          {!isUser && (
+            <div className="mr-auto flex items-center gap-1 opacity-75 transition-opacity hover:opacity-100 focus-within:opacity-100">
+              {message.sources && message.sources.length > 0 && (
+                <span className="rounded bg-[var(--cairn-accent)]/12 px-1.5 py-0.5 text-[10px] font-medium text-[var(--cairn-header)] dark:text-[var(--cairn-accent)]">
+                  Sec {message.sources[0]!.section}
+                  {message.sources.length > 1 ? ` +${message.sources.length - 1}` : ""}
+                </span>
+              )}
 
-          {!isUser && onFeedback && (
-            <div className="flex items-center gap-0.5">
-              <button
-                type="button"
-                onClick={() => onFeedback(message, { thumb: "up", sentiment: "happy" })}
-                aria-label="Thumbs up"
-                title="Helpful (Happy)"
-                className={`rounded px-1.5 py-0.5 text-[11px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] ${
-                  message.feedbackThumb === "up"
-                    ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
-                    : "text-[var(--cairn-text-muted)] hover:bg-black/5 dark:hover:bg-white/10"
-                }`}
-              >
-                👍
-              </button>
-              <button
-                type="button"
-                onClick={() => onFeedback(message, { thumb: "down", sentiment: "not_happy" })}
-                aria-label="Thumbs down"
-                title="Not helpful (Not happy)"
-                className={`rounded px-1.5 py-0.5 text-[11px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] ${
-                  message.feedbackThumb === "down"
-                    ? "bg-red-500/20 text-red-700 dark:text-red-300"
-                    : "text-[var(--cairn-text-muted)] hover:bg-black/5 dark:hover:bg-white/10"
-                }`}
-              >
-                👎
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowRatings((v) => !v)}
-                aria-label="Rate response"
-                className={`rounded px-1.5 py-0.5 text-[11px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] ${
-                  message.feedbackValue || message.feedbackRating
-                    ? "bg-[var(--cairn-accent)]/15 font-medium text-[var(--cairn-header)] dark:text-[var(--cairn-accent)]"
-                    : "text-[var(--cairn-text-muted)] hover:bg-black/5 dark:hover:bg-white/10"
-                }`}
-              >
-                {message.feedbackRating ? `${message.feedbackRating}★` : "Rate"}
-              </button>
+              {onInspectInfo && (
+                <button
+                  type="button"
+                  onClick={() => onInspectInfo(message)}
+                  className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[11px] text-[var(--cairn-text-muted)] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] dark:hover:bg-white/10"
+                  aria-label="Message info"
+                >
+                  <svg className="h-3 w-3" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
+                    <circle cx="8" cy="8" r="6.5" />
+                    <path d="M8 7v4M8 4.8v.4" strokeLinecap="round" />
+                  </svg>
+                  <span>Info</span>
+                </button>
+              )}
+
+              {onFeedback && (
+                <div className="flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => onFeedback(message, { thumb: "up", sentiment: "happy" })}
+                    aria-label="Thumbs up"
+                    title="Helpful (Happy)"
+                    className={`rounded px-1 py-0.5 text-[11px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] ${
+                      message.feedbackThumb === "up"
+                        ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                        : "text-[var(--cairn-text-muted)] hover:bg-black/5 dark:hover:bg-white/10"
+                    }`}
+                  >
+                    👍
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onFeedback(message, { thumb: "down", sentiment: "not_happy" })}
+                    aria-label="Thumbs down"
+                    title="Not helpful (Not happy)"
+                    className={`rounded px-1 py-0.5 text-[11px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] ${
+                      message.feedbackThumb === "down"
+                        ? "bg-red-500/20 text-red-700 dark:text-red-300"
+                        : "text-[var(--cairn-text-muted)] hover:bg-black/5 dark:hover:bg-white/10"
+                    }`}
+                  >
+                    👎
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowRatings((v) => !v)}
+                    aria-label="Rate response"
+                    className={`rounded px-1 py-0.5 text-[11px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)] ${
+                      message.feedbackValue || message.feedbackRating
+                        ? "bg-[var(--cairn-accent)]/15 font-medium text-[var(--cairn-header)] dark:text-[var(--cairn-accent)]"
+                        : "text-[var(--cairn-text-muted)] hover:bg-black/5 dark:hover:bg-white/10"
+                    }`}
+                  >
+                    {message.feedbackRating ? `${message.feedbackRating}★` : "Rate"}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
