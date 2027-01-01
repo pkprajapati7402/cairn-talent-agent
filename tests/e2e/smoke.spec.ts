@@ -151,6 +151,21 @@ test.describe("Cairn E2E Smoke Test", () => {
     await expect(
       page.getByRole("button", { name: "Export CSV" }),
     ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Question Types" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Sentiment Distribution" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Feedback Source" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /Token Usage & Cost Trend/i }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Recent Conversations" }),
+    ).toBeVisible();
 
     await page.getByRole("tab", { name: /Sentiment & Feedback/i }).click();
     await expect(

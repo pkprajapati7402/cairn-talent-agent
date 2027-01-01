@@ -140,6 +140,8 @@ export interface DashboardAnalytics {
     aiSentiment: SentimentLabel | null;
     aiConfidence: number | null;
     aiReason: string | null;
+    inputTokens: number;
+    outputTokens: number;
     totalTokens: number;
     estimatedCostUsd: number;
     updatedAt: string;
@@ -311,6 +313,8 @@ export async function getDashboardAnalytics(): Promise<DashboardAnalytics> {
         }
 
         const convTraces = traces.filter((t) => t.conversationId === c.id);
+        const cInTokens = convTraces.reduce((s, t) => s + t.inputTokens, 0);
+        const cOutTokens = convTraces.reduce((s, t) => s + t.outputTokens, 0);
         const cTokens = convTraces.reduce((s, t) => s + t.totalTokens, 0);
         const cCost = convTraces.reduce((s, t) => s + t.estimatedCostUsd, 0);
         const cat = c.questionCategory ?? "other";
@@ -336,6 +340,8 @@ export async function getDashboardAnalytics(): Promise<DashboardAnalytics> {
           aiReason: c.aiSentimentReason
             ? redactPersonalData(c.aiSentimentReason).text
             : null,
+          inputTokens: cInTokens,
+          outputTokens: cOutTokens,
           totalTokens: cTokens,
           estimatedCostUsd: Number(cCost.toFixed(6)),
           updatedAt: c.updatedAt,
@@ -519,6 +525,8 @@ export async function getDashboardAnalytics(): Promise<DashboardAnalytics> {
         c.ai_sentiment_reason,
         c.updated_at,
         (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id)::int AS message_count,
+        COALESCE((SELECT SUM(t.input_tokens) FROM llm_traces t WHERE t.conversation_id = c.id), 0)::int AS input_tokens,
+        COALESCE((SELECT SUM(t.output_tokens) FROM llm_traces t WHERE t.conversation_id = c.id), 0)::int AS output_tokens,
         COALESCE((SELECT SUM(t.total_tokens) FROM llm_traces t WHERE t.conversation_id = c.id), 0)::int AS total_tokens,
         COALESCE((SELECT SUM(t.estimated_cost_usd) FROM llm_traces t WHERE t.conversation_id = c.id), 0)::float8 AS estimated_cost_usd
       FROM conversations c
@@ -654,6 +662,8 @@ export async function getDashboardAnalytics(): Promise<DashboardAnalytics> {
       aiReason: r.ai_sentiment_reason
         ? redactPersonalData(String(r.ai_sentiment_reason)).text
         : null,
+      inputTokens: Number(r.input_tokens ?? 0),
+      outputTokens: Number(r.output_tokens ?? 0),
       totalTokens: cTokens,
       estimatedCostUsd: Number(cCost.toFixed(6)),
       updatedAt: new Date(String(r.updated_at)).toISOString(),

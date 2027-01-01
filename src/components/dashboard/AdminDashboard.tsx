@@ -15,11 +15,14 @@ import type {
   KbAddendumRecord,
 } from "@/server/kb/gaps";
 import {
-  CategoryMixDonut,
   ConversionFunnelChart,
+  FeedbackSourceCard,
   QueryLatencyCostTrend,
+  QuestionTypesCard,
   SentimentComparisonChart,
+  SentimentDistributionDonut,
   StageTokenCostChart,
+  TokenCostComboChart,
 } from "./AnalyticsCharts";
 
 interface GapDeskData {
@@ -38,7 +41,13 @@ interface McpCheckResult {
 }
 
 function formatUsd(val: number): string {
-  return `$${val.toFixed(6)}`;
+  return `$${val.toFixed(5)}`;
+}
+
+function formatCompactTokens(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(2)}M`;
+  if (tokens >= 10_000) return `${(tokens / 1_000).toFixed(1)}K`;
+  return tokens.toLocaleString();
 }
 
 function downloadBlob(filename: string, mime: string, body: string) {
@@ -51,6 +60,42 @@ function downloadBlob(filename: string, mime: string, body: string) {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+function renderSentimentBadge(
+  userSentiment: string | null,
+  aiSentiment: string | null,
+) {
+  const label = userSentiment ?? aiSentiment;
+  if (!label) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#f3f4f6] px-2.5 py-0.5 text-[11px] font-medium text-[#6b7280]">
+        Pending
+      </span>
+    );
+  }
+  if (label === "happy") {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+        <span className="h-2 w-2 rounded-full bg-[#16a34a]" />
+        Happy
+      </span>
+    );
+  }
+  if (label === "neutral") {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">
+        <span className="h-2 w-2 rounded-full bg-[#eab308]" />
+        Neutral
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-semibold text-red-700">
+      <span className="h-2 w-2 rounded-full bg-[#ef4444]" />
+      Not happy
+    </span>
+  );
 }
 
 function SentimentBreakdownCard({
@@ -66,23 +111,23 @@ function SentimentBreakdownCard({
 }) {
   const total = Math.max(1, counts.total);
   const items = [
-    { label: "Happy", count: counts.happy, color: "bg-emerald-500" },
-    { label: "Neutral", count: counts.neutral, color: "bg-amber-500" },
-    { label: "Not happy", count: counts.not_happy, color: "bg-red-500" },
+    { label: "Happy", count: counts.happy, color: "bg-[#16a34a]" },
+    { label: "Neutral", count: counts.neutral, color: "bg-[#eab308]" },
+    { label: "Not happy", count: counts.not_happy, color: "bg-[#ef4444]" },
   ];
 
   return (
-    <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5 shadow-xs">
+    <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-white">{title}</h3>
-        <span className="rounded-full bg-[var(--cairn-accent)]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#25d366]">
+        <h3 className="text-sm font-bold text-[#111827]">{title}</h3>
+        <span className="rounded-full bg-[#f3e8ff] px-2.5 py-0.5 text-[11px] font-semibold text-[#6d28d9]">
           {badge}
         </span>
       </div>
-      <p className="mt-1 text-xs text-[var(--cairn-text-muted)]">{extra}</p>
+      <p className="mt-1 text-xs text-[#6b7280]">{extra}</p>
 
       {counts.total === 0 ? (
-        <p className="mt-4 rounded-xl bg-[var(--cairn-canvas)] p-3 text-xs text-[var(--cairn-text-muted)]">
+        <p className="mt-4 rounded-xl bg-[#f8f9fc] p-3 text-xs text-[#6b7280]">
           No {title.toLowerCase()} records yet.
         </p>
       ) : (
@@ -92,12 +137,12 @@ function SentimentBreakdownCard({
             return (
               <div key={item.label} className="space-y-1">
                 <div className="flex justify-between text-xs">
-                  <span className="font-medium text-[#e9edef]">{item.label}</span>
-                  <span className="text-[var(--cairn-text-muted)]">
+                  <span className="font-medium text-[#374151]">{item.label}</span>
+                  <span className="text-[#6b7280]">
                     {item.count} ({pct}%)
                   </span>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--cairn-canvas)]">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[#f3f4f6]">
                   <div
                     className={`h-full rounded-full ${item.color}`}
                     style={{ width: `${pct}%` }}
@@ -366,7 +411,9 @@ export function AdminDashboard({
       "human_sentiment",
       "ai_sentiment",
       "ai_confidence",
-      "tokens",
+      "input_tokens",
+      "output_tokens",
+      "total_tokens",
       "estimated_cost_usd",
       "updated_at",
     ].join(",");
@@ -381,6 +428,8 @@ export function AdminDashboard({
         escapeCsv(c.userSentiment ?? ""),
         escapeCsv(c.aiSentiment ?? ""),
         c.aiConfidence ?? "",
+        c.inputTokens,
+        c.outputTokens,
         c.totalTokens,
         c.estimatedCostUsd,
         escapeCsv(c.updatedAt),
@@ -420,21 +469,20 @@ export function AdminDashboard({
 
   if (!authenticated) {
     return (
-      <main className="cairn-hero-grid relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-12 text-[#e9edef]">
+      <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-[#0e0b1f] via-[#171132] to-[#0a131c] px-4 py-12 text-white">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-24 h-72 w-[38rem] rounded-full bg-[#00a884]/18 blur-3xl"
+          className="pointer-events-none absolute -top-24 h-80 w-[40rem] rounded-full bg-[#7c3aed]/25 blur-3xl"
         />
 
-        <div className="relative w-full max-w-md overflow-hidden rounded-3xl border border-white/10 bg-[#111b21]/92 p-7 shadow-2xl shadow-black/60 backdrop-blur-md">
-          {/* Top Emerald Beam Accent */}
+        <div className="relative w-full max-w-md overflow-hidden rounded-3xl border border-white/12 bg-[#141126]/92 p-7 shadow-2xl backdrop-blur-md">
           <div
             aria-hidden="true"
-            className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-[#25d366] to-transparent"
+            className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#5b21b6] via-[#a78bfa] to-[#00a884]"
           />
 
           <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00a884]/35 bg-[#00a884]/15 px-3 py-1 text-[11px] font-semibold text-[#25d366]">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#a78bfa]/35 bg-[#7c3aed]/20 px-3 py-1 text-[11px] font-semibold text-[#ddd6fe]">
               <svg
                 className="h-3.5 w-3.5"
                 viewBox="0 0 20 20"
@@ -448,7 +496,7 @@ export function AdminDashboard({
               Admin Console
             </span>
 
-            <div className="flex items-center gap-3 text-xs text-[#8696a0]">
+            <div className="flex items-center gap-3 text-xs text-[#a8b6be]">
               <Link href="/" className="transition-colors hover:text-white">
                 Home
               </Link>
@@ -467,21 +515,21 @@ export function AdminDashboard({
               <h1 className="text-xl font-bold tracking-tight text-white">
                 Cairn Analytics Dashboard
               </h1>
-              <p className="text-xs text-[#8696a0]">
+              <p className="text-xs text-[#a8b6be]">
                 Alumnx AI Labs · Observability &amp; Cost Control
               </p>
             </div>
           </div>
 
-          <p className="mt-3 text-xs leading-relaxed text-[#a8b6be]">
-            Sign in to inspect topic analytics, Human Provided vs. AI Evaluated sentiment, stage-level token cost, live MCP status, and KB gap resolution.
+          <p className="mt-3 text-xs leading-relaxed text-[#cbd5e1]">
+            Sign in to inspect Question Types, Human Provided vs. AI Evaluated sentiment, Token &amp; Cost trends, live MCP diagnostics, and KB Gap resolution.
           </p>
 
           <form onSubmit={(e) => void handleLogin(e)} className="mt-5 space-y-4">
             <div>
               <label
                 htmlFor="admin-password"
-                className="block text-xs font-semibold text-[#e9edef]"
+                className="block text-xs font-semibold text-[#e2e8f0]"
               >
                 Admin Password
               </label>
@@ -493,13 +541,13 @@ export function AdminDashboard({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter ADMIN_PASSWORD"
-                  className="w-full rounded-xl border border-[#2a3942] bg-[#0b141a] py-2.5 pl-3.5 pr-11 text-sm text-white outline-none transition-colors placeholder:text-[#667781] focus:border-[#00a884] focus:ring-2 focus:ring-[#00a884]/25"
+                  className="w-full rounded-xl border border-white/15 bg-[#0c0a18] py-2.5 pl-3.5 pr-11 text-sm text-white outline-none transition-colors placeholder:text-[#64748b] focus:border-[#8b5cf6] focus:ring-2 focus:ring-[#8b5cf6]/30"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#8696a0] transition-colors hover:bg-white/10 hover:text-white"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#94a3b8] transition-colors hover:bg-white/10 hover:text-white"
                 >
                   {showPassword ? (
                     <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7">
@@ -519,7 +567,7 @@ export function AdminDashboard({
             {loginError && (
               <div
                 role="alert"
-                className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300"
+                className="rounded-xl border border-red-500/35 bg-red-500/15 px-3 py-2 text-xs text-red-200"
               >
                 {loginError}
               </div>
@@ -530,13 +578,13 @@ export function AdminDashboard({
               variant="primary"
               fullWidth
               isDisabled={loggingIn || !password}
-              className="h-11 rounded-xl bg-[#00a884] font-semibold text-[#071015] shadow-lg shadow-emerald-500/20 hover:bg-[#25d366]"
+              className="h-11 rounded-xl bg-[#7c3aed] font-semibold text-white shadow-lg shadow-violet-700/30 hover:bg-[#6d28d9]"
             >
               {loggingIn ? "Verifying credentials..." : "Sign in to Dashboard"}
             </Button>
           </form>
 
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4 text-[11px] text-[#8696a0]">
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4 text-[11px] text-[#94a3b8]">
             <span>HMAC-SHA256 Session</span>
             <span>IP Rate Limit: 10 / 5m</span>
             <span>PII Auto-Redacted</span>
@@ -553,32 +601,40 @@ export function AdminDashboard({
       : 100;
 
   return (
-    <div className="min-h-screen bg-[var(--cairn-canvas)] text-[var(--cairn-text)]">
-      <header className="border-b border-[var(--cairn-border)] bg-[var(--cairn-header)] px-4 py-3 text-white sm:px-6">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-sm font-extrabold text-[#5b21b6]">
-              A
+    <div className="min-h-screen bg-[#f4f6fb] text-[#111827]">
+      {/* Alumnx Purple Brand Executive Header Banner */}
+      <header className="bg-gradient-to-r from-[#4c1d95] via-[#6d28d9] to-[#7c3aed] text-white shadow-md">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
+          <div className="flex flex-wrap items-center gap-3.5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-lg font-extrabold text-[#5b21b6] shadow-xs">
+                A
+              </div>
+              <span className="text-base font-bold tracking-tight">
+                Alumnx AI Labs
+              </span>
             </div>
+            <span className="hidden h-7 w-px bg-white/25 sm:inline-block" />
             <div>
-              <h1 className="text-base font-semibold">
+              <h1 className="text-lg font-bold leading-tight sm:text-xl">
                 Cairn Analytics &amp; Cost Dashboard
               </h1>
-              <p className="text-[11px] text-[#8696a0]">
-                Personal data stays redacted · Human Provided and AI Evaluated sentiment stored separately
+              <p className="text-xs text-violet-100/90">
+                User interactions, feedback, sentiment, token usage, and estimated cost (PII redacted)
               </p>
             </div>
           </div>
+
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/"
-              className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium hover:bg-white/20"
+              className="rounded-lg bg-white/12 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/20"
             >
               Home
             </Link>
             <Link
               href="/chat"
-              className="rounded-lg bg-[#00a884]/25 px-3 py-1.5 text-xs font-semibold text-[#25d366] hover:bg-[#00a884]/35"
+              className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#5b21b6] shadow-xs transition-colors hover:bg-violet-50"
             >
               Chat App
             </Link>
@@ -588,7 +644,7 @@ export function AdminDashboard({
                   size="sm"
                   variant="secondary"
                   onPress={handleExportCsv}
-                  className="bg-white/10 text-white hover:bg-white/20"
+                  className="bg-white/15 text-white hover:bg-white/25"
                 >
                   Export CSV
                 </Button>
@@ -596,7 +652,7 @@ export function AdminDashboard({
                   size="sm"
                   variant="secondary"
                   onPress={handleExportJson}
-                  className="bg-white/10 text-white hover:bg-white/20"
+                  className="bg-white/15 text-white hover:bg-white/25"
                 >
                   Export JSON
                 </Button>
@@ -623,126 +679,149 @@ export function AdminDashboard({
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
         {loadError && (
           <div
             role="alert"
-            className="rounded-xl bg-red-500/15 px-4 py-3 text-xs text-red-200"
+            className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700"
           >
             {loadError}
           </div>
         )}
 
         {loading && !analytics ? (
-          <div className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-8 text-center text-sm text-[var(--cairn-text-muted)]">
-            Loading analytics...
+          <div className="rounded-2xl border border-[#e5e7eb] bg-white p-10 text-center text-sm text-[#6b7280] shadow-xs">
+            Loading live analytics from Neon Postgres...
           </div>
         ) : analytics ? (
           <>
-            {/* Top 6 KPI Cards */}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-              <div className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-4">
-                <p className="text-[11px] text-[var(--cairn-text-muted)]">Conversations</p>
-                <p className="mt-1 text-2xl font-bold text-white">
-                  {analytics.summary.totalConversations}
-                </p>
-                <p className="mt-0.5 text-[10px] text-[#25d366]">
-                  Feedback {analytics.summary.humanFeedbackRatePct}%
-                </p>
+            {/* Row 1: 4 Executive KPI Cards */}
+            <section aria-label="Key metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {/* Total Conversations */}
+              <div className="flex items-center gap-4 rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#f3e8ff] text-[#7c3aed]">
+                  <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z" />
+                  </svg>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#6b7280]">Total Conversations</p>
+                  <div className="mt-1 flex items-baseline gap-2">
+                    <span className="text-2xl font-bold tracking-tight text-[#111827]">
+                      {analytics.summary.totalConversations.toLocaleString()}
+                    </span>
+                    <span className="text-xs font-semibold text-[#16a34a]">
+                      {analytics.summary.humanFeedbackRatePct}% rated
+                    </span>
+                  </div>
+                </div>
               </div>
-              <div className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-4">
-                <p className="text-[11px] text-[var(--cairn-text-muted)]">Messages</p>
-                <p className="mt-1 text-2xl font-bold text-white">
-                  {analytics.summary.totalMessages}
-                </p>
-                <p className="mt-0.5 text-[10px] text-[var(--cairn-text-muted)]">
-                  Avg {analytics.behaviour.avgMessagesPerConversation}/chat
-                </p>
-              </div>
-              <div className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-4">
-                <p className="text-[11px] text-[var(--cairn-text-muted)]">Total Tokens</p>
-                <p className="mt-1 text-2xl font-bold text-white">
-                  {analytics.summary.totalTokens.toLocaleString()}
-                </p>
-                <p className="mt-0.5 text-[10px] text-[var(--cairn-text-muted)]">
-                  {analytics.summary.totalModelCalls} model calls
-                </p>
-              </div>
-              <div className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-4">
-                <p className="text-[11px] text-[var(--cairn-text-muted)]">Est. Cost (USD)</p>
-                <p className="mt-1 text-2xl font-bold text-white">
-                  ${analytics.summary.totalEstimatedCostUsd.toFixed(5)}
-                </p>
-                <p className="mt-0.5 text-[10px] text-[var(--cairn-text-muted)]">
-                  {analytics.readiness.model}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-4">
-                <p className="text-[11px] text-[var(--cairn-text-muted)]">Relay Budget Left</p>
-                <p className="mt-1 text-xl font-bold text-white">
-                  {analytics.relayUsage?.remainingUsd !== null &&
-                  analytics.relayUsage?.remainingUsd !== undefined
-                    ? `$${analytics.relayUsage.remainingUsd.toFixed(4)}`
-                    : analytics.readiness.llmMode === "google_ai_studio"
-                      ? "AI Studio Dev"
-                      : "Pending key"}
-                </p>
-                <p className="mt-0.5 text-[10px] text-[var(--cairn-text-muted)]">
-                  {analytics.readiness.llmMode === "google_ai_studio"
-                    ? "Local daily cap active"
-                    : "Authoritative /v1/usage"}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-4">
-                <p className="text-[11px] text-[var(--cairn-text-muted)]">Open KB Gaps</p>
-                <p className="mt-1 text-2xl font-bold text-white">
-                  {analytics.summary.openKbGaps}
-                </p>
-                <p className="mt-0.5 text-[10px] text-[var(--cairn-text-muted)]">
-                  {gapDesk?.audit.conflicts.length ?? 0} KB conflicts
-                </p>
-              </div>
-            </div>
 
-            {/* Live Guardrails & System Diagnostics Strip */}
-            <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] px-5 py-3.5 text-xs">
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                <span className="inline-flex items-center gap-1.5 font-medium text-white">
-                  <span className="h-2 w-2 rounded-full bg-[#25d366]" />
-                  DB: {analytics.readiness.dbMode === "postgres" ? "Neon Postgres" : "Memory"}
+              {/* Total Queries / Messages */}
+              <div className="flex items-center gap-4 rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#f3e8ff] text-[#7c3aed]">
+                  <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path d="M17 8h2a2 2 0 012 2v6a2 2 0 01-2 2h-2v4l-4-4H9a2 2 0 01-2-2v-1" />
+                    <path d="M3 6a2 2 0 012-2h10a2 2 0 012 2v6a2 2 0 01-2 2H9l-4 4v-4H5a2 2 0 01-2-2V6z" />
+                  </svg>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#6b7280]">Total Messages</p>
+                  <div className="mt-1 flex items-baseline gap-2">
+                    <span className="text-2xl font-bold tracking-tight text-[#111827]">
+                      {analytics.summary.totalMessages.toLocaleString()}
+                    </span>
+                    <span className="text-xs font-semibold text-[#7c3aed]">
+                      {analytics.behaviour.avgMessagesPerConversation}/chat avg
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Total Tokens */}
+              <div className="flex items-center gap-4 rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#f3e8ff] text-[#7c3aed]">
+                  <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#6b7280]">Total Tokens</p>
+                  <div className="mt-1 flex items-baseline gap-2">
+                    <span className="text-2xl font-bold tracking-tight text-[#111827]">
+                      {formatCompactTokens(analytics.summary.totalTokens)}
+                    </span>
+                    <span className="text-xs font-semibold text-[#16a34a]">
+                      {analytics.summary.totalModelCalls} LLM calls
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Estimated Cost & Budget */}
+              <div className="flex items-center gap-4 rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#f3e8ff] text-[#7c3aed]">
+                  <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path d="M12 2v20M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#6b7280]">Estimated Cost</p>
+                  <div className="mt-1 flex items-baseline gap-2">
+                    <span className="text-2xl font-bold tracking-tight text-[#111827]">
+                      ${analytics.summary.totalEstimatedCostUsd.toFixed(4)}
+                    </span>
+                    <span className="truncate text-[11px] font-semibold text-[#6d28d9]">
+                      {analytics.relayUsage?.remainingUsd !== null &&
+                      analytics.relayUsage?.remainingUsd !== undefined
+                        ? `$${analytics.relayUsage.remainingUsd.toFixed(3)} left`
+                        : analytics.readiness.llmMode === "google_ai_studio"
+                          ? "AI Studio Dev"
+                          : "Pending key"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Operational Guardrails & Live Diagnostics Strip */}
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5e7eb] bg-white px-5 py-3 text-xs shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[#4b5563]">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#111827]">
+                  <span className="h-2 w-2 rounded-full bg-[#16a34a]" />
+                  {analytics.readiness.dbMode === "postgres" ? "Neon Postgres" : "Memory Store"}
                 </span>
-                <span className="text-[#a8b6be]">
-                  Verifier Pass Rate:{" "}
-                  <strong className="text-white">
+                <span>
+                  Model: <strong className="text-[#111827]">{analytics.readiness.model}</strong>
+                </span>
+                <span>
+                  Verifier Pass:{" "}
+                  <strong className="text-[#16a34a]">
                     {analytics.guardrails.verifierPassRatePct !== null
                       ? `${analytics.guardrails.verifierPassRatePct}%`
                       : "—"}
                   </strong>
                 </span>
-                <span className="text-[#a8b6be]">
-                  Zero-LLM / Cache Hits:{" "}
-                  <strong className="text-[#25d366]">
+                <span>
+                  Zero-LLM / Cache:{" "}
+                  <strong className="text-[#6d28d9]">
                     {analytics.guardrails.zeroLlmReplies}
                   </strong>{" "}
                   ({analytics.guardrails.cacheHits} cached)
                 </span>
-                <span className="text-[#a8b6be]">
-                  Avg Latency:{" "}
-                  <strong className="text-white">
-                    {analytics.guardrails.avgLatencyMs !== null
-                      ? `${analytics.guardrails.avgLatencyMs} ms`
-                      : "—"}
-                  </strong>
+                <span>
+                  Open KB Gaps:{" "}
+                  <strong className="text-[#111827]">{analytics.summary.openKbGaps}</strong>
                 </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 {mcpStatus && (
                   <span
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
+                    className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
                       mcpStatus.ok
-                        ? "bg-emerald-500/15 text-emerald-300"
-                        : "bg-red-500/15 text-red-300"
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-red-50 text-red-700"
                     }`}
                   >
                     {mcpStatus.ok
@@ -755,77 +834,175 @@ export function AdminDashboard({
                   variant="secondary"
                   isDisabled={mcpChecking || !analytics.readiness.mcpConfigured}
                   onPress={() => void handlePingMcp()}
-                  className="bg-[var(--cairn-elevated)] text-[#e9edef] hover:bg-[#2a3942]"
+                  className="rounded-lg border border-[#e5e7eb] bg-[#f8f9fc] font-medium text-[#111827] hover:bg-[#eef2f6]"
                 >
                   {mcpChecking ? "Testing MCP..." : "Ping Live MCP"}
                 </Button>
               </div>
             </section>
 
+            {/* Navigation Tabs */}
             <Tabs defaultSelectedKey="overview">
-              <Tabs.ListContainer className="overflow-x-auto">
-                <Tabs.List aria-label="Dashboard sections">
-                  <Tabs.Tab id="overview">
+              <Tabs.ListContainer className="overflow-x-auto rounded-2xl border border-[#e5e7eb] bg-white p-1.5 shadow-[0_2px_8px_rgba(17,24,39,0.03)]">
+                <Tabs.List aria-label="Dashboard sections" className="gap-1">
+                  <Tabs.Tab id="overview" className="text-xs font-semibold text-[#4b5563] data-[selected=true]:text-[#5b21b6]">
                     Overview &amp; Behaviour
-                    <Tabs.Indicator />
+                    <Tabs.Indicator className="bg-[#ede9fe]" />
                   </Tabs.Tab>
-                  <Tabs.Tab id="sentiment">
+                  <Tabs.Tab id="sentiment" className="text-xs font-semibold text-[#4b5563] data-[selected=true]:text-[#5b21b6]">
                     Sentiment &amp; Feedback
-                    <Tabs.Indicator />
+                    <Tabs.Indicator className="bg-[#ede9fe]" />
                   </Tabs.Tab>
-                  <Tabs.Tab id="costs">
+                  <Tabs.Tab id="costs" className="text-xs font-semibold text-[#4b5563] data-[selected=true]:text-[#5b21b6]">
                     Tokens &amp; Cost
-                    <Tabs.Indicator />
+                    <Tabs.Indicator className="bg-[#ede9fe]" />
                   </Tabs.Tab>
-                  <Tabs.Tab id="conversations">
+                  <Tabs.Tab id="conversations" className="text-xs font-semibold text-[#4b5563] data-[selected=true]:text-[#5b21b6]">
                     Conversations
-                    <Tabs.Indicator />
+                    <Tabs.Indicator className="bg-[#ede9fe]" />
                   </Tabs.Tab>
-                  <Tabs.Tab id="gaps">
+                  <Tabs.Tab id="gaps" className="text-xs font-semibold text-[#4b5563] data-[selected=true]:text-[#5b21b6]">
                     Gap &amp; Conflict Desk
-                    <Tabs.Indicator />
+                    <Tabs.Indicator className="bg-[#ede9fe]" />
                   </Tabs.Tab>
                 </Tabs.List>
               </Tabs.ListContainer>
 
-              <Tabs.Panel id="overview" className="mt-4 space-y-5">
-                {/* Budget Governor & Resume-to-Programme Funnel */}
-                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                  <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
+              {/* TAB 1: OVERVIEW (Aligned to reference image layout) */}
+              <Tabs.Panel id="overview" className="mt-4 space-y-4">
+                {/* Row 2: 3 Analytics Bento Cards (Question Types | Sentiment Distribution | Feedback Source) */}
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                  <QuestionTypesCard questionTypes={analytics.questionTypes} />
+                  <SentimentDistributionDonut
+                    humanProvided={analytics.sentiment.humanProvided}
+                    aiEvaluated={analytics.sentiment.aiEvaluated}
+                  />
+                  <FeedbackSourceCard
+                    humanTotal={analytics.sentiment.humanProvided.total}
+                    aiTotal={analytics.sentiment.aiEvaluated.total}
+                    agreementPct={analytics.sentiment.comparison.agreementPct}
+                  />
+                </div>
+
+                {/* Row 3: Token Usage & Cost Trend (5 cols) + Recent Conversations Table (7 cols) */}
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                  <div className="lg:col-span-5">
+                    <TokenCostComboChart recentQueries={analytics.recentQueries} />
+                  </div>
+
+                  <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)] lg:col-span-7">
                     <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-sm font-semibold text-white">Budget Governor</h2>
+                      <div>
+                        <h2 className="text-[15px] font-bold text-[#111827]">
+                          Recent Conversations
+                        </h2>
+                        <p className="text-[11px] text-[#6b7280]">
+                          Anonymized queries, sentiment source, tokens (in / out), and cost
+                        </p>
+                      </div>
+                      <span className="rounded-full bg-[#f3f4f6] px-2.5 py-0.5 text-[11px] font-medium text-[#374151]">
+                        Latest {Math.min(6, analytics.conversations.length)}
+                      </span>
+                    </div>
+
+                    <div className="mt-3 overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-[#e5e7eb] text-[11px] font-semibold text-[#6b7280]">
+                          <tr>
+                            <th className="py-2 pr-3">#</th>
+                            <th className="py-2 pr-3">User Question (Redacted)</th>
+                            <th className="py-2 pr-3">Feedback</th>
+                            <th className="py-2 pr-3">Sentiment Source</th>
+                            <th className="py-2 pr-3">Tokens (In / Out)</th>
+                            <th className="py-2">Cost</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#f1f5f9]">
+                          {analytics.conversations.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="py-6 text-center text-[#6b7280]">
+                                No conversations recorded yet.
+                              </td>
+                            </tr>
+                          ) : (
+                            analytics.conversations.slice(0, 6).map((c, idx) => {
+                              const sourceLabel = c.userSentiment && c.aiSentiment
+                                ? "Human + AI"
+                                : c.userSentiment
+                                  ? "Human Provided"
+                                  : c.aiSentiment
+                                    ? "AI Evaluated"
+                                    : "Pending";
+                              return (
+                                <tr
+                                  key={c.id}
+                                  onClick={() => void handleInspectConversation(c.id)}
+                                  className="cursor-pointer transition-colors hover:bg-[#f8f9fc]"
+                                >
+                                  <td className="py-2.5 pr-3 font-medium text-[#6b7280]">
+                                    {idx + 1}
+                                  </td>
+                                  <td className="max-w-[210px] truncate py-2.5 pr-3 font-medium text-[#111827]">
+                                    {c.title}
+                                  </td>
+                                  <td className="py-2.5 pr-3">
+                                    {renderSentimentBadge(c.userSentiment, c.aiSentiment)}
+                                  </td>
+                                  <td className="py-2.5 pr-3 text-[#4b5563]">
+                                    {sourceLabel}
+                                  </td>
+                                  <td className="py-2.5 pr-3 font-mono text-[11px] text-[#374151]">
+                                    {c.inputTokens.toLocaleString()} / {c.outputTokens.toLocaleString()}
+                                  </td>
+                                  <td className="py-2.5 font-mono text-[11px] font-semibold text-[#111827]">
+                                    {formatUsd(c.estimatedCostUsd)}
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                </div>
+
+                {/* Row 4: Budget Governor + Funnel + User Behaviour */}
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                  <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-[15px] font-bold text-[#111827]">Budget Governor</h2>
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
                           analytics.budgetGovernor.mode === "normal"
-                            ? "bg-emerald-500/15 text-emerald-300"
+                            ? "bg-emerald-50 text-emerald-700"
                             : analytics.budgetGovernor.mode === "conserve"
-                              ? "bg-amber-500/15 text-amber-300"
-                              : "bg-red-500/15 text-red-300"
+                              ? "bg-amber-50 text-amber-700"
+                              : "bg-red-50 text-red-700"
                         }`}
                       >
                         {analytics.budgetGovernor.mode}
                       </span>
                     </div>
-                    <p className="mt-1 text-xs text-[var(--cairn-text-muted)]">
+                    <p className="mt-1.5 text-xs text-[#6b7280]">
                       {analytics.budgetGovernor.reason}
                     </p>
-                    <div className="mt-3 space-y-1.5">
+                    <div className="mt-4 space-y-1.5">
                       <div className="flex justify-between text-xs">
-                        <span className="text-[var(--cairn-text-muted)]">Remaining Capacity</span>
-                        <span className="font-semibold text-white">
+                        <span className="text-[#6b7280]">Remaining Capacity</span>
+                        <span className="font-semibold text-[#111827]">
                           {analytics.budgetGovernor.remainingUsd !== null
                             ? `$${analytics.budgetGovernor.remainingUsd.toFixed(4)} (${budgetUsagePct}%)`
-                            : "—"}{" "}
-                          of ${analytics.budgetGovernor.limitUsd.toFixed(2)}
+                            : "—"}
                         </span>
                       </div>
-                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--cairn-canvas)]">
+                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#f3f4f6]">
                         <div
                           className={`h-full rounded-full transition-all ${
                             analytics.budgetGovernor.mode === "normal"
-                              ? "bg-[#00a884]"
+                              ? "bg-[#16a34a]"
                               : analytics.budgetGovernor.mode === "conserve"
-                                ? "bg-amber-400"
+                                ? "bg-amber-500"
                                 : "bg-red-500"
                           }`}
                           style={{ width: `${budgetUsagePct}%` }}
@@ -834,89 +1011,60 @@ export function AdminDashboard({
                     </div>
                   </section>
 
-                  <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
-                    <div className="mb-3">
-                      <h2 className="text-sm font-semibold text-white">
-                        Resume &amp; Skill-Gap Funnel
-                      </h2>
-                      <p className="mt-0.5 text-xs text-[var(--cairn-text-muted)]">
-                        Conversion from resume upload through Alumnx programme discovery
-                      </p>
-                    </div>
+                  <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                    <h2 className="text-[15px] font-bold text-[#111827]">
+                      Resume &amp; Skill-Gap Funnel
+                    </h2>
+                    <p className="mt-0.5 mb-3 text-xs text-[#6b7280]">
+                      Resume upload to Alumnx programme discovery
+                    </p>
                     <ConversionFunnelChart funnel={analytics.funnel} />
                   </section>
-                </div>
 
-                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                  {/* Question Types Donut & Legend */}
-                  <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
-                    <div className="mb-4">
-                      <h2 className="text-sm font-semibold text-white">Question Types</h2>
-                      <p className="mt-0.5 text-xs text-[var(--cairn-text-muted)]">
-                        Interactive topic distribution, share %, and token load
-                      </p>
-                    </div>
-                    <CategoryMixDonut
-                      questionTypes={analytics.questionTypes}
-                      totalConversations={analytics.summary.totalConversations}
-                    />
-                  </section>
-
-                  {/* User Behaviour & Routes */}
-                  <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
-                    <h2 className="text-sm font-semibold text-white">
-                      User Behaviour &amp; Agent Routes
+                  <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                    <h2 className="text-[15px] font-bold text-[#111827]">
+                      Agent Routes &amp; Actions
                     </h2>
-                    <p className="mt-0.5 text-xs text-[var(--cairn-text-muted)]">
-                      Avg {analytics.behaviour.avgMessagesPerConversation} messages/conversation · Storage: {analytics.storageMode}
+                    <p className="mt-0.5 text-xs text-[#6b7280]">
+                      Orchestration paths and user event counts
                     </p>
-
-                    <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                      <div>
-                        <h3 className="text-xs font-semibold text-[var(--cairn-text-muted)]">
+                    <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#6b7280]">
                           Actions
-                        </h3>
+                        </p>
                         {analytics.behaviour.events.length === 0 ? (
-                          <p className="mt-2 text-xs text-[var(--cairn-text-muted)]">
-                            No user events yet.
-                          </p>
+                          <p className="text-[#6b7280]">None yet</p>
                         ) : (
-                          <ul className="mt-2 space-y-1.5 text-xs">
-                            {analytics.behaviour.events.map((ev) => (
-                              <li
-                                key={ev.eventType}
-                                className="flex justify-between rounded-lg bg-[var(--cairn-canvas)] px-2.5 py-1.5"
-                              >
-                                <span className="capitalize text-[#e9edef]">
-                                  {ev.eventType.replace(/_/g, " ")}
-                                </span>
-                                <span className="font-semibold text-white">{ev.count}</span>
-                              </li>
-                            ))}
-                          </ul>
+                          analytics.behaviour.events.slice(0, 5).map((ev) => (
+                            <div
+                              key={ev.eventType}
+                              className="flex justify-between rounded-lg bg-[#f8f9fc] px-2.5 py-1.5"
+                            >
+                              <span className="truncate capitalize text-[#374151]">
+                                {ev.eventType.replace(/_/g, " ")}
+                              </span>
+                              <span className="font-semibold text-[#111827]">{ev.count}</span>
+                            </div>
+                          ))
                         )}
                       </div>
-
-                      <div>
-                        <h3 className="text-xs font-semibold text-[var(--cairn-text-muted)]">
-                          Reply Routes
-                        </h3>
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#6b7280]">
+                          Routes
+                        </p>
                         {analytics.behaviour.routes.length === 0 ? (
-                          <p className="mt-2 text-xs text-[var(--cairn-text-muted)]">
-                            No replies recorded yet.
-                          </p>
+                          <p className="text-[#6b7280]">None yet</p>
                         ) : (
-                          <ul className="mt-2 space-y-1.5 text-xs">
-                            {analytics.behaviour.routes.map((r) => (
-                              <li
-                                key={r.route}
-                                className="flex justify-between rounded-lg bg-[var(--cairn-canvas)] px-2.5 py-1.5"
-                              >
-                                <span className="text-[#e9edef]">{r.route}</span>
-                                <span className="font-semibold text-white">{r.count}</span>
-                              </li>
-                            ))}
-                          </ul>
+                          analytics.behaviour.routes.slice(0, 5).map((r) => (
+                            <div
+                              key={r.route}
+                              className="flex justify-between rounded-lg bg-[#f8f9fc] px-2.5 py-1.5"
+                            >
+                              <span className="truncate text-[#374151]">{r.route}</span>
+                              <span className="font-semibold text-[#111827]">{r.count}</span>
+                            </div>
+                          ))
                         )}
                       </div>
                     </div>
@@ -924,13 +1072,14 @@ export function AdminDashboard({
                 </div>
               </Tabs.Panel>
 
-              <Tabs.Panel id="sentiment" className="mt-4 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-4">
+              {/* TAB 2: SENTIMENT & FEEDBACK */}
+              <Tabs.Panel id="sentiment" className="mt-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5e7eb] bg-white p-4 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
                   <div className="text-xs">
-                    <p className="font-semibold text-white">
+                    <p className="font-bold text-[#111827]">
                       Human Provided vs AI Evaluated Sentiment (Separate Columns, Never Overwritten)
                     </p>
-                    <p className="text-[var(--cairn-text-muted)]">
+                    <p className="text-[#6b7280]">
                       Both recorded: {analytics.sentiment.comparison.bothCount} · Agreement:{" "}
                       {analytics.sentiment.comparison.agreementPct !== null
                         ? `${analytics.sentiment.comparison.agreementPct}%`
@@ -942,7 +1091,7 @@ export function AdminDashboard({
                     variant="primary"
                     onPress={() => void handleBatchEvaluate()}
                     isDisabled={batchEvaluating}
-                    className="bg-[#00a884] font-semibold text-[#071015] hover:bg-[#25d366]"
+                    className="rounded-lg bg-[#7c3aed] font-semibold text-white hover:bg-[#6d28d9]"
                   >
                     {batchEvaluating
                       ? "Evaluating..."
@@ -951,7 +1100,7 @@ export function AdminDashboard({
                 </div>
 
                 {batchNotice && (
-                  <p className="rounded-xl bg-[var(--cairn-accent)]/15 px-4 py-2 text-xs font-medium text-[#25d366]">
+                  <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-700">
                     {batchNotice}
                   </p>
                 )}
@@ -962,7 +1111,7 @@ export function AdminDashboard({
                   comparison={analytics.sentiment.comparison}
                 />
 
-                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <SentimentBreakdownCard
                     title="Human Provided"
                     badge="Explicit User Feedback"
@@ -982,18 +1131,20 @@ export function AdminDashboard({
                 </div>
               </Tabs.Panel>
 
-              <Tabs.Panel id="costs" className="mt-4 space-y-5">
-                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              {/* TAB 3: TOKENS & COST */}
+              <Tabs.Panel id="costs" className="mt-4 space-y-4">
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <StageTokenCostChart tokensByStage={analytics.tokensByStage} />
                   <QueryLatencyCostTrend recentQueries={analytics.recentQueries} />
                 </div>
 
-                {/* Stage breakdown */}
-                <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
-                  <h2 className="text-sm font-semibold text-white">Tokens &amp; Cost by Stage</h2>
+                <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                  <h2 className="text-[15px] font-bold text-[#111827]">
+                    Tokens &amp; Cost by Stage
+                  </h2>
                   <div className="mt-3 overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-[var(--cairn-border)] text-[var(--cairn-text-muted)]">
+                      <thead className="border-b border-[#e5e7eb] text-[#6b7280]">
                         <tr>
                           <th className="py-2 pr-4">Stage</th>
                           <th className="py-2 pr-4">Calls</th>
@@ -1005,22 +1156,24 @@ export function AdminDashboard({
                           <th className="py-2">Est. Cost</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[var(--cairn-border)]">
+                      <tbody className="divide-y divide-[#f1f5f9]">
                         {analytics.tokensByStage.length === 0 ? (
                           <tr>
-                            <td colSpan={8} className="py-4 text-[var(--cairn-text-muted)]">
+                            <td colSpan={8} className="py-4 text-[#6b7280]">
                               No model calls logged yet.
                             </td>
                           </tr>
                         ) : (
                           analytics.tokensByStage.map((row) => (
                             <tr key={row.stage}>
-                              <td className="py-2 pr-4 font-medium text-[#e9edef]">{row.stage}</td>
+                              <td className="py-2 pr-4 font-semibold text-[#111827]">{row.stage}</td>
                               <td className="py-2 pr-4">{row.calls}</td>
-                              <td className="py-2 pr-4">{row.inputTokens}</td>
-                              <td className="py-2 pr-4">{row.outputTokens}</td>
-                              <td className="py-2 pr-4">{row.thoughtsTokens}</td>
-                              <td className="py-2 pr-4 font-semibold text-white">{row.totalTokens}</td>
+                              <td className="py-2 pr-4">{row.inputTokens.toLocaleString()}</td>
+                              <td className="py-2 pr-4">{row.outputTokens.toLocaleString()}</td>
+                              <td className="py-2 pr-4">{row.thoughtsTokens.toLocaleString()}</td>
+                              <td className="py-2 pr-4 font-semibold text-[#111827]">
+                                {row.totalTokens.toLocaleString()}
+                              </td>
                               <td className="py-2 pr-4">{row.avgLatencyMs} ms</td>
                               <td className="py-2 font-mono">{formatUsd(row.estimatedCostUsd)}</td>
                             </tr>
@@ -1031,14 +1184,13 @@ export function AdminDashboard({
                   </div>
                 </section>
 
-                {/* Per-Query Trace Log */}
-                <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
-                  <h2 className="text-sm font-semibold text-white">
+                <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                  <h2 className="text-[15px] font-bold text-[#111827]">
                     Per-Question / Query Traces (Latest 30)
                   </h2>
                   <div className="mt-3 overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-[var(--cairn-border)] text-[var(--cairn-text-muted)]">
+                      <thead className="border-b border-[#e5e7eb] text-[#6b7280]">
                         <tr>
                           <th className="py-2 pr-4">Time</th>
                           <th className="py-2 pr-4">Stage</th>
@@ -1049,31 +1201,31 @@ export function AdminDashboard({
                           <th className="py-2">Est. Cost</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[var(--cairn-border)]">
+                      <tbody className="divide-y divide-[#f1f5f9]">
                         {analytics.recentQueries.length === 0 ? (
                           <tr>
-                            <td colSpan={7} className="py-4 text-[var(--cairn-text-muted)]">
+                            <td colSpan={7} className="py-4 text-[#6b7280]">
                               No query traces yet.
                             </td>
                           </tr>
                         ) : (
                           analytics.recentQueries.map((q) => (
                             <tr key={q.id}>
-                              <td className="py-2 pr-4 text-[var(--cairn-text-muted)]">
+                              <td className="py-2 pr-4 text-[#6b7280]">
                                 {new Date(q.createdAt).toLocaleTimeString()}
                               </td>
-                              <td className="py-2 pr-4 font-medium text-[#e9edef]">{q.stage}</td>
+                              <td className="py-2 pr-4 font-medium text-[#111827]">{q.stage}</td>
                               <td className="py-2 pr-4">{q.model}</td>
-                              <td className="py-2 pr-4">
+                              <td className="py-2 pr-4 font-mono">
                                 {q.totalTokens} ({q.inputTokens}/{q.outputTokens})
                               </td>
                               <td className="py-2 pr-4">{q.latencyMs} ms</td>
                               <td className="py-2 pr-4">
                                 <span
-                                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                                     q.status === "ok"
-                                      ? "bg-emerald-500/15 text-emerald-300"
-                                      : "bg-red-500/15 text-red-300"
+                                      ? "bg-emerald-50 text-emerald-700"
+                                      : "bg-red-50 text-red-700"
                                   }`}
                                 >
                                   {q.status}
@@ -1089,15 +1241,16 @@ export function AdminDashboard({
                 </section>
               </Tabs.Panel>
 
+              {/* TAB 4: CONVERSATIONS EXPLORER */}
               <Tabs.Panel id="conversations" className="mt-4">
-                <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
+                <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-sm font-semibold text-white">
+                      <h2 className="text-[15px] font-bold text-[#111827]">
                         Conversation-Level Analytics
                       </h2>
-                      <p className="mt-0.5 text-xs text-[var(--cairn-text-muted)]">
-                        Click any row to inspect the redacted message transcript &amp; verifier trace
+                      <p className="mt-0.5 text-xs text-[#6b7280]">
+                        Inspect redacted transcripts, verifier status, separated sentiment, and token costs
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -1106,13 +1259,13 @@ export function AdminDashboard({
                         value={convSearch}
                         onChange={(e) => setConvSearch(e.target.value)}
                         placeholder="Filter redacted titles..."
-                        className="rounded-lg border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-3 py-1.5 text-xs text-[#e9edef] outline-none focus:border-[var(--cairn-accent)]"
+                        className="rounded-lg border border-[#e5e7eb] bg-[#f8f9fc] px-3 py-1.5 text-xs text-[#111827] outline-none focus:border-[#7c3aed]"
                       />
                       <select
                         aria-label="Filter by category"
                         value={convCategoryFilter}
                         onChange={(e) => setConvCategoryFilter(e.target.value)}
-                        className="rounded-lg border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-2.5 py-1.5 text-xs text-[#e9edef] outline-none focus:border-[var(--cairn-accent)]"
+                        className="rounded-lg border border-[#e5e7eb] bg-[#f8f9fc] px-2.5 py-1.5 text-xs text-[#111827] outline-none focus:border-[#7c3aed]"
                       >
                         <option value="all">All categories</option>
                         {conversationCategories.map((cat) => (
@@ -1126,22 +1279,22 @@ export function AdminDashboard({
 
                   <div className="mt-3 overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-[var(--cairn-border)] text-[var(--cairn-text-muted)]">
+                      <thead className="border-b border-[#e5e7eb] text-[#6b7280]">
                         <tr>
                           <th className="py-2 pr-4">Title (Redacted)</th>
                           <th className="py-2 pr-4">Category</th>
                           <th className="py-2 pr-4">Msgs</th>
                           <th className="py-2 pr-4">Human Provided</th>
                           <th className="py-2 pr-4">AI Evaluated</th>
-                          <th className="py-2 pr-4">Tokens</th>
+                          <th className="py-2 pr-4">Tokens (In/Out)</th>
                           <th className="py-2 pr-4">Est. Cost</th>
                           <th className="py-2">Inspect</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[var(--cairn-border)]">
+                      <tbody className="divide-y divide-[#f1f5f9]">
                         {filteredConversations.length === 0 ? (
                           <tr>
-                            <td colSpan={8} className="py-4 text-[var(--cairn-text-muted)]">
+                            <td colSpan={8} className="py-4 text-[#6b7280]">
                               No matching conversations.
                             </td>
                           </tr>
@@ -1149,19 +1302,19 @@ export function AdminDashboard({
                           filteredConversations.map((c) => (
                             <tr
                               key={c.id}
-                              className="transition-colors hover:bg-white/5"
+                              className="transition-colors hover:bg-[#f8f9fc]"
                             >
-                              <td className="max-w-[220px] truncate py-2 pr-4 font-medium text-[#e9edef]">
+                              <td className="max-w-[220px] truncate py-2.5 pr-4 font-medium text-[#111827]">
                                 {c.title}
                               </td>
-                              <td className="py-2 pr-4 capitalize">
+                              <td className="py-2.5 pr-4 capitalize text-[#4b5563]">
                                 {c.questionCategory.replace(/_/g, " ")}
                               </td>
-                              <td className="py-2 pr-4">{c.messageCount}</td>
-                              <td className="py-2 pr-4 capitalize">
+                              <td className="py-2.5 pr-4">{c.messageCount}</td>
+                              <td className="py-2.5 pr-4 capitalize">
                                 {c.userSentiment?.replace("_", " ") ?? "—"}
                               </td>
-                              <td className="py-2 pr-4 capitalize">
+                              <td className="py-2.5 pr-4 capitalize">
                                 {c.aiSentiment
                                   ? `${c.aiSentiment.replace("_", " ")}${
                                       c.aiConfidence !== null
@@ -1170,15 +1323,17 @@ export function AdminDashboard({
                                     }`
                                   : "—"}
                               </td>
-                              <td className="py-2 pr-4">{c.totalTokens}</td>
-                              <td className="py-2 pr-4 font-mono">
+                              <td className="py-2.5 pr-4 font-mono">
+                                {c.inputTokens}/{c.outputTokens}
+                              </td>
+                              <td className="py-2.5 pr-4 font-mono">
                                 {formatUsd(c.estimatedCostUsd)}
                               </td>
-                              <td className="py-2">
+                              <td className="py-2.5">
                                 <button
                                   type="button"
                                   onClick={() => void handleInspectConversation(c.id)}
-                                  className="rounded-md bg-[var(--cairn-elevated)] px-2.5 py-1 text-[11px] font-medium text-[#25d366] hover:bg-[#2a3942]"
+                                  className="rounded-md bg-[#f3e8ff] px-2.5 py-1 text-[11px] font-semibold text-[#6d28d9] hover:bg-[#e9d5ff]"
                                 >
                                   View Transcript
                                 </button>
@@ -1192,13 +1347,14 @@ export function AdminDashboard({
                 </section>
               </Tabs.Panel>
 
-              <Tabs.Panel id="gaps" className="mt-4 space-y-5">
+              {/* TAB 5: GAP & CONFLICT DESK */}
+              <Tabs.Panel id="gaps" className="mt-4 space-y-4">
                 {lastGoldenResult && (
-                  <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs">
-                    <p className="font-semibold text-emerald-300">
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs">
+                    <p className="font-semibold text-emerald-800">
                       Addendum approved ({lastGoldenResult.label}) — Golden tests rerun complete
                     </p>
-                    <p className="mt-1">
+                    <p className="mt-1 text-emerald-700">
                       Golden retrieval passed: {lastGoldenResult.golden.retrievalPassed}/
                       {lastGoldenResult.golden.totalCases} · New addendum retrieved:{" "}
                       {lastGoldenResult.golden.addendumRetrieved ? "Yes" : "No"}
@@ -1206,16 +1362,15 @@ export function AdminDashboard({
                   </div>
                 )}
 
-                {/* KB Audit Conflicts */}
-                <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
-                  <h2 className="text-sm font-semibold text-white">
+                <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                  <h2 className="text-[15px] font-bold text-[#111827]">
                     KB Audit Conflicts (Dates, Fees, Durations)
                   </h2>
-                  <p className="mt-0.5 text-xs text-[var(--cairn-text-muted)]">
+                  <p className="mt-0.5 text-xs text-[#6b7280]">
                     Scanned {gapDesk?.audit.facts.length ?? 0} facts across kb/alumnx-overview.md and kb/overview.md. Conflicts are surfaced explicitly and never silently resolved.
                   </p>
                   {!gapDesk || gapDesk.audit.conflicts.length === 0 ? (
-                    <p className="mt-3 text-xs text-[var(--cairn-text-muted)]">
+                    <p className="mt-3 text-xs text-[#6b7280]">
                       No conflicting values flagged.
                     </p>
                   ) : (
@@ -1223,19 +1378,17 @@ export function AdminDashboard({
                       {gapDesk.audit.conflicts.map((conflict, idx) => (
                         <div
                           key={`${conflict.topic}-${idx}`}
-                          className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs"
+                          className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs"
                         >
-                          <p className="font-semibold text-amber-200">
+                          <p className="font-semibold text-amber-900">
                             [{conflict.topic} · {conflict.kind}] {conflict.description}
                           </p>
-                          <ul className="mt-1.5 space-y-1 text-[11px]">
+                          <ul className="mt-1.5 space-y-1 text-[11px] text-amber-800">
                             {conflict.values.slice(0, 6).map((v, vi) => (
                               <li key={vi}>
                                 <span className="font-semibold uppercase">({v.source})</span>{" "}
-                                <span className="font-medium text-white">{v.value}</span> —{" "}
-                                <span className="text-[var(--cairn-text-muted)]">
-                                  {v.context}
-                                </span>
+                                <span className="font-semibold text-[#111827]">{v.value}</span> —{" "}
+                                <span>{v.context}</span>
                               </li>
                             ))}
                           </ul>
@@ -1245,13 +1398,12 @@ export function AdminDashboard({
                   )}
                 </section>
 
-                {/* Grouped Gaps & Admin Approval */}
-                <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
-                  <h2 className="text-sm font-semibold text-white">
+                <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                  <h2 className="text-[15px] font-bold text-[#111827]">
                     Grouped Unanswered &amp; Thumbs-Down Questions
                   </h2>
                   {!gapDesk || gapDesk.groups.length === 0 ? (
-                    <p className="mt-3 text-xs text-[var(--cairn-text-muted)]">
+                    <p className="mt-3 text-xs text-[#6b7280]">
                       No unanswered or thumbs-down questions yet.
                     </p>
                   ) : (
@@ -1259,11 +1411,11 @@ export function AdminDashboard({
                       {gapDesk.groups.map((group) => (
                         <div
                           key={group.groupKey}
-                          className="rounded-xl border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] p-3 text-xs"
+                          className="rounded-xl border border-[#e5e7eb] bg-[#f8f9fc] p-3 text-xs"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <p className="font-semibold text-white">{group.sampleQuestion}</p>
-                            <span className="rounded-full bg-[var(--cairn-surface)] px-2 py-0.5 text-[10px] font-medium">
+                            <p className="font-semibold text-[#111827]">{group.sampleQuestion}</p>
+                            <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#4b5563] ring-1 ring-[#e5e7eb]">
                               {group.count}× · {group.sources.join(", ")} · {group.status}
                             </span>
                           </div>
@@ -1279,7 +1431,7 @@ export function AdminDashboard({
                                   }))
                                 }
                                 placeholder="Write verified admin answer to publish as addendum..."
-                                className="flex-1 rounded-lg border border-[var(--cairn-border)] bg-[var(--cairn-surface)] px-3 py-1.5 text-xs text-white outline-none focus:border-[var(--cairn-accent)]"
+                                className="flex-1 rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs text-[#111827] outline-none focus:border-[#7c3aed]"
                               />
                               <Button
                                 size="sm"
@@ -1289,6 +1441,7 @@ export function AdminDashboard({
                                   !(gapDrafts[group.groupKey] ?? "").trim()
                                 }
                                 onPress={() => void handleApproveGap(group)}
+                                className="bg-[#7c3aed] text-white hover:bg-[#6d28d9]"
                               >
                                 {approvingKey === group.groupKey
                                   ? "Approving..."
@@ -1296,7 +1449,7 @@ export function AdminDashboard({
                               </Button>
                             </div>
                           ) : (
-                            <p className="mt-1.5 text-[11px] text-emerald-300">
+                            <p className="mt-1.5 text-[11px] font-medium text-emerald-700">
                               Approved: {group.approvedAnswer}
                             </p>
                           )}
@@ -1306,23 +1459,20 @@ export function AdminDashboard({
                   )}
                 </section>
 
-                {/* Approved Addenda */}
                 {gapDesk && gapDesk.addenda.length > 0 && (
-                  <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
-                    <h2 className="text-sm font-semibold text-white">Published Admin Addenda</h2>
+                  <section className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.04)]">
+                    <h2 className="text-[15px] font-bold text-[#111827]">Published Admin Addenda</h2>
                     <ul className="mt-3 space-y-2 text-xs">
                       {gapDesk.addenda.map((add) => (
                         <li
                           key={add.id}
-                          className="rounded-xl border border-[var(--cairn-border)] p-3"
+                          className="rounded-xl border border-[#e5e7eb] bg-[#f8f9fc] p-3"
                         >
-                          <p className="text-[10px] font-semibold uppercase text-[#25d366]">
+                          <p className="text-[10px] font-semibold uppercase text-[#7c3aed]">
                             {add.label} · [{add.chunkId}]
                           </p>
-                          <p className="mt-0.5 font-medium text-white">{add.question}</p>
-                          <p className="mt-1 text-[var(--cairn-text-muted)]">
-                            {add.answer}
-                          </p>
+                          <p className="mt-0.5 font-semibold text-[#111827]">{add.question}</p>
+                          <p className="mt-1 text-[#4b5563]">{add.answer}</p>
                         </li>
                       ))}
                     </ul>
@@ -1346,40 +1496,40 @@ export function AdminDashboard({
         isDismissable
       >
         <Modal.Container placement="center" size="lg" scroll="inside">
-          <Modal.Dialog className="border border-[#222e35] bg-[#111b21] text-[#e9edef] shadow-2xl">
-            <Modal.Header className="border-b border-[#222e35] pb-3">
+          <Modal.Dialog className="border border-[#e5e7eb] bg-white text-[#111827] shadow-2xl">
+            <Modal.Header className="border-b border-[#e5e7eb] pb-3">
               <div>
-                <Modal.Heading className="text-base font-semibold text-white">
+                <Modal.Heading className="text-base font-bold text-[#111827]">
                   {convDetail?.title ?? "Redacted Transcript Inspector"}
                 </Modal.Heading>
-                <p className="text-[11px] text-[#8696a0]">
+                <p className="text-[11px] text-[#6b7280]">
                   Personal identifiers redacted before dashboard rendering
                 </p>
               </div>
             </Modal.Header>
             <Modal.Body className="space-y-3 py-4 text-xs">
               {convDetailLoading ? (
-                <p className="text-[var(--cairn-text-muted)]">Loading transcript...</p>
+                <p className="text-[#6b7280]">Loading transcript...</p>
               ) : convDetail ? (
                 <>
-                  <div className="flex flex-wrap gap-2 rounded-xl border border-[#222e35] bg-[#0b141a] p-3">
+                  <div className="flex flex-wrap gap-2 rounded-xl border border-[#e5e7eb] bg-[#f8f9fc] p-3 text-[#4b5563]">
                     <span>
                       Category:{" "}
-                      <strong className="capitalize text-white">
+                      <strong className="capitalize text-[#111827]">
                         {convDetail.questionCategory.replace(/_/g, " ")}
                       </strong>
                     </span>
                     <span>·</span>
                     <span>
                       Human:{" "}
-                      <strong className="capitalize text-white">
+                      <strong className="capitalize text-[#111827]">
                         {convDetail.userSentiment?.replace("_", " ") ?? "—"}
                       </strong>
                     </span>
                     <span>·</span>
                     <span>
                       AI:{" "}
-                      <strong className="capitalize text-[#25d366]">
+                      <strong className="capitalize text-[#7c3aed]">
                         {convDetail.aiSentiment?.replace("_", " ") ?? "—"}
                         {convDetail.aiConfidence !== null
                           ? ` (${Math.round(convDetail.aiConfidence * 100)}%)`
@@ -1387,7 +1537,7 @@ export function AdminDashboard({
                       </strong>
                     </span>
                     {convDetail.aiReason && (
-                      <p className="w-full text-[11px] text-[#a8b6be]">
+                      <p className="w-full text-[11px] text-[#6b7280]">
                         AI rationale: {convDetail.aiReason}
                       </p>
                     )}
@@ -1399,12 +1549,12 @@ export function AdminDashboard({
                         key={m.id}
                         className={`rounded-xl p-3 ${
                           m.role === "user"
-                            ? "border border-[#00a884]/30 bg-[#005c4b]/35"
-                            : "border border-[#222e35] bg-[#202c33]"
+                            ? "border border-violet-200 bg-violet-50"
+                            : "border border-[#e5e7eb] bg-[#f8f9fc]"
                         }`}
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#8696a0]">
-                          <span className="font-semibold uppercase text-white">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#6b7280]">
+                          <span className="font-bold uppercase text-[#111827]">
                             {m.role}
                           </span>
                           <span>
@@ -1415,7 +1565,7 @@ export function AdminDashboard({
                             {new Date(m.createdAt).toLocaleTimeString()}
                           </span>
                         </div>
-                        <p className="mt-1.5 whitespace-pre-wrap text-xs text-[#e9edef]">
+                        <p className="mt-1.5 whitespace-pre-wrap text-xs text-[#111827]">
                           {m.content}
                         </p>
                       </div>
@@ -1424,7 +1574,7 @@ export function AdminDashboard({
                 </>
               ) : null}
             </Modal.Body>
-            <Modal.Footer className="border-t border-[#222e35] pt-3">
+            <Modal.Footer className="border-t border-[#e5e7eb] pt-3">
               <Button
                 size="sm"
                 variant="secondary"
@@ -1432,7 +1582,7 @@ export function AdminDashboard({
                   setInspectingId(null);
                   setConvDetail(null);
                 }}
-                className="rounded-full bg-[#202c33] text-[#e9edef] hover:bg-[#2a3942]"
+                className="rounded-full bg-[#f3f4f6] font-medium text-[#111827] hover:bg-[#e5e7eb]"
               >
                 Close
               </Button>
