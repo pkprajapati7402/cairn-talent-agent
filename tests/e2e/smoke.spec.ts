@@ -101,8 +101,14 @@ test.describe("Cairn E2E Smoke Test", () => {
       .fill("Can you also share the key skills I should highlight for these roles?");
     await page.getByRole("button", { name: "Send message" }).click();
     await expect(
-      page.locator("section").getByText(/you can highlight:/i),
+      page
+        .locator("section")
+        .getByText(/key skills you should highlight|you can highlight:/i)
+        .last(),
     ).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.locator("section").getByText(/Python/i).last(),
+    ).toBeVisible();
   });
 
   test("mobile 360px layout renders cleanly with back navigation", async ({
@@ -139,6 +145,12 @@ test.describe("Cairn E2E Smoke Test", () => {
     await expect(
       page.getByRole("heading", { name: /Cairn Analytics & Cost Dashboard/i }),
     ).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.getByRole("button", { name: "Ping Live MCP" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Export CSV" }),
+    ).toBeVisible();
 
     await page.getByRole("tab", { name: /Sentiment & Feedback/i }).click();
     await expect(
@@ -147,10 +159,19 @@ test.describe("Cairn E2E Smoke Test", () => {
     await expect(
       page.getByRole("heading", { name: "AI Evaluated" }),
     ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /Human vs\. AI Sentiment Distribution/i }),
+    ).toBeVisible();
 
     await page.getByRole("tab", { name: /Tokens & Cost/i }).click();
     await expect(
       page.getByRole("heading", { name: /Tokens & Cost by Stage/i }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /Token Mix by Pipeline Stage/i }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /Query Latency & Token Trajectory/i }),
     ).toBeVisible();
 
     await page.getByRole("tab", { name: /Gap & Conflict Desk/i }).click();

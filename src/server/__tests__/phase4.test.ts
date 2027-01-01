@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GenerateContentResponse } from "@google/genai";
-import { getDashboardAnalytics } from "@/server/db/analyticsRepo";
+import {
+  getDashboardAnalytics,
+  getRedactedAdminConversationDetail,
+} from "@/server/db/analyticsRepo";
 import {
   appendChatMessage,
   createConversationForSession,
@@ -163,6 +166,7 @@ describe("Phase 4: Admin auth and dashboard analytics aggregation", () => {
       content: "Week 4 covers RAG chunking.",
       status: "answered",
       routeTaken: "rag_single_call",
+      verifierStatus: "pass",
     });
 
     await persistLlmTrace({
@@ -206,5 +210,16 @@ describe("Phase 4: Admin auth and dashboard analytics aggregation", () => {
     expect(dash.conversations[0]?.title).toContain("[REDACTED_EMAIL]");
     expect(dash.conversations[0]?.title).not.toContain("alice@example.com");
     expect(dash.behaviour.events[0]?.eventType).toBe("chat_sent");
+    expect(dash.guardrails.verifierPassCount).toBe(1);
+    expect(dash.guardrails.verifierPassRatePct).toBe(100);
+    expect(dash.readiness.dbMode).toBe("memory");
+
+    const detail = await getRedactedAdminConversationDetail(conv.id);
+    expect(detail).not.toBeNull();
+    expect(detail?.title).toContain("[REDACTED_EMAIL]");
+    expect(detail?.title).not.toContain("alice@example.com");
+    expect(detail?.messages).toHaveLength(2);
+    expect(detail?.messages[1]?.verifierStatus).toBe("pass");
+    expect(detail?.messages[1]?.routeTaken).toBe("rag_single_call");
   });
 });

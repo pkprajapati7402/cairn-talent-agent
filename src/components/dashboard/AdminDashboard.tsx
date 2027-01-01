@@ -1,15 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Button, Tabs } from "@heroui/react";
-import type { DashboardAnalytics, SentimentCounts } from "@/server/db/analyticsRepo";
+import { Button, Modal, Tabs } from "@heroui/react";
+import type {
+  AdminRedactedConversationDetail,
+  DashboardAnalytics,
+  SentimentCounts,
+} from "@/server/db/analyticsRepo";
 import type { KbAuditReport } from "@/server/kb/audit";
 import type {
   GoldenEvalResult,
   GroupedGapItem,
   KbAddendumRecord,
 } from "@/server/kb/gaps";
+import {
+  CategoryMixDonut,
+  ConversionFunnelChart,
+  QueryLatencyCostTrend,
+  SentimentComparisonChart,
+  StageTokenCostChart,
+} from "./AnalyticsCharts";
 
 interface GapDeskData {
   groups: GroupedGapItem[];
@@ -17,8 +28,29 @@ interface GapDeskData {
   audit: KbAuditReport;
 }
 
+interface McpCheckResult {
+  ok: boolean;
+  latencyMs?: number;
+  discoveredTools?: string[];
+  blockedCount?: number;
+  postJobBlocked?: boolean;
+  error?: string;
+}
+
 function formatUsd(val: number): string {
   return `$${val.toFixed(6)}`;
+}
+
+function downloadBlob(filename: string, mime: string, body: string) {
+  const blob = new Blob([body], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 function SentimentBreakdownCard({
@@ -42,8 +74,8 @@ function SentimentBreakdownCard({
   return (
     <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5 shadow-xs">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">{title}</h3>
-        <span className="rounded-full bg-[var(--cairn-accent)]/15 px-2.5 py-0.5 text-[11px] font-medium text-[var(--cairn-header)] dark:text-[var(--cairn-accent)]">
+        <h3 className="text-sm font-semibold text-white">{title}</h3>
+        <span className="rounded-full bg-[var(--cairn-accent)]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#25d366]">
           {badge}
         </span>
       </div>
@@ -60,7 +92,7 @@ function SentimentBreakdownCard({
             return (
               <div key={item.label} className="space-y-1">
                 <div className="flex justify-between text-xs">
-                  <span className="font-medium">{item.label}</span>
+                  <span className="font-medium text-[#e9edef]">{item.label}</span>
                   <span className="text-[var(--cairn-text-muted)]">
                     {item.count} ({pct}%)
                   </span>
@@ -87,6 +119,7 @@ export function AdminDashboard({
 }) {
   const [authenticated, setAuthenticated] = useState(initialAuthenticated);
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
 
@@ -102,6 +135,16 @@ export function AdminDashboard({
     label: string;
     golden: GoldenEvalResult;
   } | null>(null);
+
+  const [mcpChecking, setMcpChecking] = useState(false);
+  const [mcpStatus, setMcpStatus] = useState<McpCheckResult | null>(null);
+
+  const [convSearch, setConvSearch] = useState("");
+  const [convCategoryFilter, setConvCategoryFilter] = useState("all");
+  const [inspectingId, setInspectingId] = useState<string | null>(null);
+  const [convDetail, setConvDetail] =
+    useState<AdminRedactedConversationDetail | null>(null);
+  const [convDetailLoading, setConvDetailLoading] = useState(false);
 
   const fetchAnalytics = useCallback(async () => {
     setLoading(true);
@@ -226,6 +269,43 @@ export function AdminDashboard({
     }
   };
 
+  const handlePingMcp = async () => {
+    setMcpChecking(true);
+    try {
+      const res = await fetch("/api/admin/mcp-check", { method: "POST" });
+      const data = (await res.json()) as McpCheckResult;
+      setMcpStatus(data);
+    } catch (err) {
+      setMcpStatus({
+        ok: false,
+        error: err instanceof Error ? err.message : "MCP ping failed",
+      });
+    } finally {
+      setMcpChecking(false);
+    }
+  };
+
+  const handleInspectConversation = async (id: string) => {
+    setInspectingId(id);
+    setConvDetail(null);
+    setConvDetailLoading(true);
+    try {
+      const res = await fetch(`/api/admin/conversations/${id}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error("Failed to load conversation details");
+      const detail = (await res.json()) as AdminRedactedConversationDetail;
+      setConvDetail(detail);
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : "Could not open conversation.",
+      );
+      setInspectingId(null);
+    } finally {
+      setConvDetailLoading(false);
+    }
+  };
+
   const handleApproveGap = async (group: GroupedGapItem) => {
     const answer = (gapDrafts[group.groupKey] ?? "").trim();
     if (!answer) return;
@@ -267,54 +347,182 @@ export function AdminDashboard({
     }
   };
 
+  const handleExportJson = () => {
+    if (!analytics) return;
+    downloadBlob(
+      `cairn-analytics-${new Date().toISOString().slice(0, 10)}.json`,
+      "application/json",
+      JSON.stringify(analytics, null, 2),
+    );
+  };
+
+  const handleExportCsv = () => {
+    if (!analytics) return;
+    const header = [
+      "id",
+      "title_redacted",
+      "category",
+      "messages",
+      "human_sentiment",
+      "ai_sentiment",
+      "ai_confidence",
+      "tokens",
+      "estimated_cost_usd",
+      "updated_at",
+    ].join(",");
+    const escapeCsv = (val: unknown) =>
+      `"${String(val ?? "").replace(/"/g, '""')}"`;
+    const rows = analytics.conversations.map((c) =>
+      [
+        escapeCsv(c.id),
+        escapeCsv(c.title),
+        escapeCsv(c.questionCategory),
+        c.messageCount,
+        escapeCsv(c.userSentiment ?? ""),
+        escapeCsv(c.aiSentiment ?? ""),
+        c.aiConfidence ?? "",
+        c.totalTokens,
+        c.estimatedCostUsd,
+        escapeCsv(c.updatedAt),
+      ].join(","),
+    );
+    downloadBlob(
+      `cairn-conversations-${new Date().toISOString().slice(0, 10)}.csv`,
+      "text/csv;charset=utf-8",
+      [header, ...rows].join("\n"),
+    );
+  };
+
+  const filteredConversations = useMemo(() => {
+    if (!analytics) return [];
+    const q = convSearch.trim().toLowerCase();
+    return analytics.conversations.filter((c) => {
+      if (
+        convCategoryFilter !== "all" &&
+        c.questionCategory !== convCategoryFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        c.title.toLowerCase().includes(q) ||
+        c.questionCategory.toLowerCase().includes(q)
+      );
+    });
+  }, [analytics, convSearch, convCategoryFilter]);
+
+  const conversationCategories = useMemo(() => {
+    if (!analytics) return [];
+    return Array.from(
+      new Set(analytics.conversations.map((c) => c.questionCategory)),
+    );
+  }, [analytics]);
+
   if (!authenticated) {
     return (
-      <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[var(--cairn-canvas)] px-4 py-12">
-        {/* Subtle Aceternity-inspired radial spotlight aura (pure CSS, zero Pro deps) */}
+      <main className="cairn-hero-grid relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-12 text-[#e9edef]">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(0,168,132,0.18),transparent_60%)]"
+          className="pointer-events-none absolute -top-24 h-72 w-[38rem] rounded-full bg-[#00a884]/18 blur-3xl"
         />
 
-        <div className="relative w-full max-w-md rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-6 shadow-md">
+        <div className="relative w-full max-w-md overflow-hidden rounded-3xl border border-white/10 bg-[#111b21]/92 p-7 shadow-2xl shadow-black/60 backdrop-blur-md">
+          {/* Top Emerald Beam Accent */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-[#25d366] to-transparent"
+          />
+
           <div className="flex items-center justify-between">
-            <span className="rounded-full bg-[var(--cairn-accent)]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#25d366]">
-              Admin Only
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00a884]/35 bg-[#00a884]/15 px-3 py-1 text-[11px] font-semibold text-[#25d366]">
+              <svg
+                className="h-3.5 w-3.5"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+              >
+                <rect x="4.5" y="9" width="11" height="8" rx="2" />
+                <path d="M7 9V6.5a3 3 0 016 0V9" strokeLinecap="round" />
+              </svg>
+              Admin Console
             </span>
-            <div className="flex items-center gap-3 text-xs text-[var(--cairn-text-muted)]">
-              <Link href="/" className="underline hover:text-white">
+
+            <div className="flex items-center gap-3 text-xs text-[#8696a0]">
+              <Link href="/" className="transition-colors hover:text-white">
                 Home
               </Link>
-              <Link href="/chat" className="underline hover:text-white">
+              <span className="text-white/20">|</span>
+              <Link href="/chat" className="transition-colors hover:text-white">
                 Back to Chat
               </Link>
             </div>
           </div>
-          <h1 className="mt-3 text-xl font-semibold">Cairn Analytics Dashboard</h1>
-          <p className="mt-1 text-xs text-[var(--cairn-text-muted)]">
-            Sign in with the judge/admin password to inspect question types, Human Provided vs AI Evaluated sentiment, token/cost telemetry, and user behaviour.
+
+          <div className="mt-5 flex items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white text-lg font-extrabold text-[#5b21b6] shadow-md">
+              A
+            </div>
+            <div>
+              <h1 className="text-xl font-bold tracking-tight text-white">
+                Cairn Analytics Dashboard
+              </h1>
+              <p className="text-xs text-[#8696a0]">
+                Alumnx AI Labs · Observability &amp; Cost Control
+              </p>
+            </div>
+          </div>
+
+          <p className="mt-3 text-xs leading-relaxed text-[#a8b6be]">
+            Sign in to inspect topic analytics, Human Provided vs. AI Evaluated sentiment, stage-level token cost, live MCP status, and KB gap resolution.
           </p>
 
-          <form onSubmit={(e) => void handleLogin(e)} className="mt-5 space-y-3">
+          <form onSubmit={(e) => void handleLogin(e)} className="mt-5 space-y-4">
             <div>
-              <label htmlFor="admin-password" className="text-xs font-medium">
+              <label
+                htmlFor="admin-password"
+                className="block text-xs font-semibold text-[#e9edef]"
+              >
                 Admin Password
               </label>
-              <input
-                id="admin-password"
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter ADMIN_PASSWORD"
-                className="mt-1 w-full rounded-lg border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-3 py-2 text-sm outline-none focus:border-[var(--cairn-accent)] focus-visible:ring-2 focus-visible:ring-[var(--cairn-accent)]"
-              />
+              <div className="relative mt-1.5">
+                <input
+                  id="admin-password"
+                  type={showPassword ? "text" : "password"}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter ADMIN_PASSWORD"
+                  className="w-full rounded-xl border border-[#2a3942] bg-[#0b141a] py-2.5 pl-3.5 pr-11 text-sm text-white outline-none transition-colors placeholder:text-[#667781] focus:border-[#00a884] focus:ring-2 focus:ring-[#00a884]/25"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#8696a0] transition-colors hover:bg-white/10 hover:text-white"
+                >
+                  {showPassword ? (
+                    <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7">
+                      <path d="M3 3l14 14M8.5 8.6a2 2 0 002.9 2.9" strokeLinecap="round" />
+                      <path d="M6.3 6.5C4.4 7.7 3 9.7 2.5 10c1 2 4 5.5 7.5 5.5 1.4 0 2.7-.5 3.8-1.2M11 4.6c3.2.5 5.7 3.2 6.5 5.4-.4.8-1.2 1.9-2.2 2.9" strokeLinecap="round" />
+                    </svg>
+                  ) : (
+                    <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7">
+                      <path d="M2.5 10c1.4-3 4.2-5.5 7.5-5.5s6.1 2.5 7.5 5.5c-1.4 3-4.2 5.5-7.5 5.5S3.9 13 2.5 10z" />
+                      <circle cx="10" cy="10" r="2.2" />
+                    </svg>
+                  )}
+                </button>
+              </div>
             </div>
 
             {loginError && (
-              <p role="alert" className="text-xs text-red-600">
+              <div
+                role="alert"
+                className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300"
+              >
                 {loginError}
-              </p>
+              </div>
             )}
 
             <Button
@@ -322,26 +530,46 @@ export function AdminDashboard({
               variant="primary"
               fullWidth
               isDisabled={loggingIn || !password}
+              className="h-11 rounded-xl bg-[#00a884] font-semibold text-[#071015] shadow-lg shadow-emerald-500/20 hover:bg-[#25d366]"
             >
-              {loggingIn ? "Signing in..." : "Sign in to Dashboard"}
+              {loggingIn ? "Verifying credentials..." : "Sign in to Dashboard"}
             </Button>
           </form>
+
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4 text-[11px] text-[#8696a0]">
+            <span>HMAC-SHA256 Session</span>
+            <span>IP Rate Limit: 10 / 5m</span>
+            <span>PII Auto-Redacted</span>
+          </div>
         </div>
       </main>
     );
   }
 
+  const budgetUsagePct =
+    analytics?.budgetGovernor.remainingPct !== null &&
+    analytics?.budgetGovernor.remainingPct !== undefined
+      ? Math.max(0, Math.min(100, analytics.budgetGovernor.remainingPct))
+      : 100;
+
   return (
     <div className="min-h-screen bg-[var(--cairn-canvas)] text-[var(--cairn-text)]">
       <header className="border-b border-[var(--cairn-border)] bg-[var(--cairn-header)] px-4 py-3 text-white sm:px-6">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-base font-semibold">Cairn Analytics &amp; Cost Dashboard</h1>
-            <p className="text-[11px] opacity-85">
-              Personal data stays redacted · Human Provided and AI Evaluated sentiment stored separately
-            </p>
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-sm font-extrabold text-[#5b21b6]">
+              A
+            </div>
+            <div>
+              <h1 className="text-base font-semibold">
+                Cairn Analytics &amp; Cost Dashboard
+              </h1>
+              <p className="text-[11px] text-[#8696a0]">
+                Personal data stays redacted · Human Provided and AI Evaluated sentiment stored separately
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/"
               className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium hover:bg-white/20"
@@ -350,10 +578,30 @@ export function AdminDashboard({
             </Link>
             <Link
               href="/chat"
-              className="rounded-lg bg-white/15 px-3 py-1.5 text-xs font-medium hover:bg-white/25"
+              className="rounded-lg bg-[#00a884]/25 px-3 py-1.5 text-xs font-semibold text-[#25d366] hover:bg-[#00a884]/35"
             >
               Chat App
             </Link>
+            {analytics && (
+              <>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={handleExportCsv}
+                  className="bg-white/10 text-white hover:bg-white/20"
+                >
+                  Export CSV
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={handleExportJson}
+                  className="bg-white/10 text-white hover:bg-white/20"
+                >
+                  Export JSON
+                </Button>
+              </>
+            )}
             <Button
               size="sm"
               variant="secondary"
@@ -379,7 +627,7 @@ export function AdminDashboard({
         {loadError && (
           <div
             role="alert"
-            className="rounded-xl bg-red-500/15 px-4 py-3 text-xs text-red-900 dark:text-red-200"
+            className="rounded-xl bg-red-500/15 px-4 py-3 text-xs text-red-200"
           >
             {loadError}
           </div>
@@ -391,48 +639,128 @@ export function AdminDashboard({
           </div>
         ) : analytics ? (
           <>
-            {/* Top KPI Cards */}
+            {/* Top 6 KPI Cards */}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
               <div className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-4">
                 <p className="text-[11px] text-[var(--cairn-text-muted)]">Conversations</p>
-                <p className="mt-1 text-xl font-semibold">
+                <p className="mt-1 text-2xl font-bold text-white">
                   {analytics.summary.totalConversations}
+                </p>
+                <p className="mt-0.5 text-[10px] text-[#25d366]">
+                  Feedback {analytics.summary.humanFeedbackRatePct}%
                 </p>
               </div>
               <div className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-4">
                 <p className="text-[11px] text-[var(--cairn-text-muted)]">Messages</p>
-                <p className="mt-1 text-xl font-semibold">
+                <p className="mt-1 text-2xl font-bold text-white">
                   {analytics.summary.totalMessages}
+                </p>
+                <p className="mt-0.5 text-[10px] text-[var(--cairn-text-muted)]">
+                  Avg {analytics.behaviour.avgMessagesPerConversation}/chat
                 </p>
               </div>
               <div className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-4">
                 <p className="text-[11px] text-[var(--cairn-text-muted)]">Total Tokens</p>
-                <p className="mt-1 text-xl font-semibold">
+                <p className="mt-1 text-2xl font-bold text-white">
                   {analytics.summary.totalTokens.toLocaleString()}
+                </p>
+                <p className="mt-0.5 text-[10px] text-[var(--cairn-text-muted)]">
+                  {analytics.summary.totalModelCalls} model calls
                 </p>
               </div>
               <div className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-4">
                 <p className="text-[11px] text-[var(--cairn-text-muted)]">Est. Cost (USD)</p>
-                <p className="mt-1 text-xl font-semibold">
+                <p className="mt-1 text-2xl font-bold text-white">
                   ${analytics.summary.totalEstimatedCostUsd.toFixed(5)}
+                </p>
+                <p className="mt-0.5 text-[10px] text-[var(--cairn-text-muted)]">
+                  {analytics.readiness.model}
                 </p>
               </div>
               <div className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-4">
                 <p className="text-[11px] text-[var(--cairn-text-muted)]">Relay Budget Left</p>
-                <p className="mt-1 text-xl font-semibold">
+                <p className="mt-1 text-xl font-bold text-white">
                   {analytics.relayUsage?.remainingUsd !== null &&
                   analytics.relayUsage?.remainingUsd !== undefined
                     ? `$${analytics.relayUsage.remainingUsd.toFixed(4)}`
-                    : "Pending key"}
+                    : analytics.readiness.llmMode === "google_ai_studio"
+                      ? "AI Studio Dev"
+                      : "Pending key"}
+                </p>
+                <p className="mt-0.5 text-[10px] text-[var(--cairn-text-muted)]">
+                  {analytics.readiness.llmMode === "google_ai_studio"
+                    ? "Local daily cap active"
+                    : "Authoritative /v1/usage"}
                 </p>
               </div>
               <div className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-4">
                 <p className="text-[11px] text-[var(--cairn-text-muted)]">Open KB Gaps</p>
-                <p className="mt-1 text-xl font-semibold">
+                <p className="mt-1 text-2xl font-bold text-white">
                   {analytics.summary.openKbGaps}
+                </p>
+                <p className="mt-0.5 text-[10px] text-[var(--cairn-text-muted)]">
+                  {gapDesk?.audit.conflicts.length ?? 0} KB conflicts
                 </p>
               </div>
             </div>
+
+            {/* Live Guardrails & System Diagnostics Strip */}
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] px-5 py-3.5 text-xs">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                <span className="inline-flex items-center gap-1.5 font-medium text-white">
+                  <span className="h-2 w-2 rounded-full bg-[#25d366]" />
+                  DB: {analytics.readiness.dbMode === "postgres" ? "Neon Postgres" : "Memory"}
+                </span>
+                <span className="text-[#a8b6be]">
+                  Verifier Pass Rate:{" "}
+                  <strong className="text-white">
+                    {analytics.guardrails.verifierPassRatePct !== null
+                      ? `${analytics.guardrails.verifierPassRatePct}%`
+                      : "—"}
+                  </strong>
+                </span>
+                <span className="text-[#a8b6be]">
+                  Zero-LLM / Cache Hits:{" "}
+                  <strong className="text-[#25d366]">
+                    {analytics.guardrails.zeroLlmReplies}
+                  </strong>{" "}
+                  ({analytics.guardrails.cacheHits} cached)
+                </span>
+                <span className="text-[#a8b6be]">
+                  Avg Latency:{" "}
+                  <strong className="text-white">
+                    {analytics.guardrails.avgLatencyMs !== null
+                      ? `${analytics.guardrails.avgLatencyMs} ms`
+                      : "—"}
+                  </strong>
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {mcpStatus && (
+                  <span
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
+                      mcpStatus.ok
+                        ? "bg-emerald-500/15 text-emerald-300"
+                        : "bg-red-500/15 text-red-300"
+                    }`}
+                  >
+                    {mcpStatus.ok
+                      ? `MCP OK (${mcpStatus.latencyMs}ms · ${mcpStatus.discoveredTools?.join(", ")} · ${mcpStatus.blockedCount ?? 0} blocked)`
+                      : `MCP Error: ${mcpStatus.error}`}
+                  </span>
+                )}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  isDisabled={mcpChecking || !analytics.readiness.mcpConfigured}
+                  onPress={() => void handlePingMcp()}
+                  className="bg-[var(--cairn-elevated)] text-[#e9edef] hover:bg-[#2a3942]"
+                >
+                  {mcpChecking ? "Testing MCP..." : "Ping Live MCP"}
+                </Button>
+              </div>
+            </section>
 
             <Tabs defaultSelectedKey="overview">
               <Tabs.ListContainer className="overflow-x-auto">
@@ -465,14 +793,14 @@ export function AdminDashboard({
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                   <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
                     <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-sm font-semibold">Budget Governor</h2>
+                      <h2 className="text-sm font-semibold text-white">Budget Governor</h2>
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
                           analytics.budgetGovernor.mode === "normal"
-                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                            ? "bg-emerald-500/15 text-emerald-300"
                             : analytics.budgetGovernor.mode === "conserve"
-                              ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
-                              : "bg-red-500/15 text-red-700 dark:text-red-300"
+                              ? "bg-amber-500/15 text-amber-300"
+                              : "bg-red-500/15 text-red-300"
                         }`}
                       >
                         {analytics.budgetGovernor.mode}
@@ -481,81 +809,64 @@ export function AdminDashboard({
                     <p className="mt-1 text-xs text-[var(--cairn-text-muted)]">
                       {analytics.budgetGovernor.reason}
                     </p>
-                    <p className="mt-2 text-xs">
-                      Remaining:{" "}
-                      <span className="font-semibold">
-                        {analytics.budgetGovernor.remainingUsd !== null
-                          ? `$${analytics.budgetGovernor.remainingUsd.toFixed(4)} (${analytics.budgetGovernor.remainingPct ?? 0}%)`
-                          : "—"}
-                      </span>{" "}
-                      of ${analytics.budgetGovernor.limitUsd.toFixed(2)}
-                    </p>
+                    <div className="mt-3 space-y-1.5">
+                      <div className="flex justify-between text-xs">
+                        <span className="text-[var(--cairn-text-muted)]">Remaining Capacity</span>
+                        <span className="font-semibold text-white">
+                          {analytics.budgetGovernor.remainingUsd !== null
+                            ? `$${analytics.budgetGovernor.remainingUsd.toFixed(4)} (${budgetUsagePct}%)`
+                            : "—"}{" "}
+                          of ${analytics.budgetGovernor.limitUsd.toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--cairn-canvas)]">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            analytics.budgetGovernor.mode === "normal"
+                              ? "bg-[#00a884]"
+                              : analytics.budgetGovernor.mode === "conserve"
+                                ? "bg-amber-400"
+                                : "bg-red-500"
+                          }`}
+                          style={{ width: `${budgetUsagePct}%` }}
+                        />
+                      </div>
+                    </div>
                   </section>
 
                   <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
-                    <h2 className="text-sm font-semibold">Resume &amp; Skill-Gap Funnel</h2>
-                    <p className="mt-0.5 text-xs text-[var(--cairn-text-muted)]">
-                      Tracks progression from resume upload through Alumnx programme discovery
-                    </p>
-                    <div className="mt-3 grid grid-cols-4 gap-2 text-center">
-                      {[
-                        { label: "Resume", val: analytics.funnel.resumeLoaded },
-                        { label: "Jobs shown", val: analytics.funnel.jobsShown },
-                        { label: "Gap viewed", val: analytics.funnel.gapViewed },
-                        { label: "Programme", val: analytics.funnel.programmeViewed },
-                      ].map((step) => (
-                        <div
-                          key={step.label}
-                          className="rounded-xl bg-[var(--cairn-canvas)] p-2.5"
-                        >
-                          <p className="text-base font-semibold">{step.val}</p>
-                          <p className="text-[10px] text-[var(--cairn-text-muted)]">
-                            {step.label}
-                          </p>
-                        </div>
-                      ))}
+                    <div className="mb-3">
+                      <h2 className="text-sm font-semibold text-white">
+                        Resume &amp; Skill-Gap Funnel
+                      </h2>
+                      <p className="mt-0.5 text-xs text-[var(--cairn-text-muted)]">
+                        Conversion from resume upload through Alumnx programme discovery
+                      </p>
                     </div>
+                    <ConversionFunnelChart funnel={analytics.funnel} />
                   </section>
                 </div>
 
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                  {/* Question Types */}
+                  {/* Question Types Donut & Legend */}
                   <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
-                    <h2 className="text-sm font-semibold">Question Types</h2>
-                    <p className="mt-0.5 text-xs text-[var(--cairn-text-muted)]">
-                      Topic distribution, token load, and cost per category
-                    </p>
-                    {analytics.questionTypes.length === 0 ? (
-                      <p className="mt-4 text-xs text-[var(--cairn-text-muted)]">
-                        No conversations recorded yet.
+                    <div className="mb-4">
+                      <h2 className="text-sm font-semibold text-white">Question Types</h2>
+                      <p className="mt-0.5 text-xs text-[var(--cairn-text-muted)]">
+                        Interactive topic distribution, share %, and token load
                       </p>
-                    ) : (
-                      <div className="mt-4 space-y-3">
-                        {analytics.questionTypes.map((qt) => (
-                          <div key={qt.category} className="space-y-1">
-                            <div className="flex items-center justify-between text-xs">
-                              <span className="font-medium capitalize">
-                                {qt.category.replace(/_/g, " ")}
-                              </span>
-                              <span className="text-[var(--cairn-text-muted)]">
-                                {qt.conversations} ({qt.sharePct}%) · {qt.totalTokens} tok
-                              </span>
-                            </div>
-                            <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--cairn-canvas)]">
-                              <div
-                                className="h-full rounded-full bg-[var(--cairn-accent)]"
-                                style={{ width: `${Math.max(4, qt.sharePct)}%` }}
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                    </div>
+                    <CategoryMixDonut
+                      questionTypes={analytics.questionTypes}
+                      totalConversations={analytics.summary.totalConversations}
+                    />
                   </section>
 
                   {/* User Behaviour & Routes */}
                   <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
-                    <h2 className="text-sm font-semibold">User Behaviour &amp; Agent Routes</h2>
+                    <h2 className="text-sm font-semibold text-white">
+                      User Behaviour &amp; Agent Routes
+                    </h2>
                     <p className="mt-0.5 text-xs text-[var(--cairn-text-muted)]">
                       Avg {analytics.behaviour.avgMessagesPerConversation} messages/conversation · Storage: {analytics.storageMode}
                     </p>
@@ -576,10 +887,10 @@ export function AdminDashboard({
                                 key={ev.eventType}
                                 className="flex justify-between rounded-lg bg-[var(--cairn-canvas)] px-2.5 py-1.5"
                               >
-                                <span className="capitalize">
+                                <span className="capitalize text-[#e9edef]">
                                   {ev.eventType.replace(/_/g, " ")}
                                 </span>
-                                <span className="font-semibold">{ev.count}</span>
+                                <span className="font-semibold text-white">{ev.count}</span>
                               </li>
                             ))}
                           </ul>
@@ -601,8 +912,8 @@ export function AdminDashboard({
                                 key={r.route}
                                 className="flex justify-between rounded-lg bg-[var(--cairn-canvas)] px-2.5 py-1.5"
                               >
-                                <span>{r.route}</span>
-                                <span className="font-semibold">{r.count}</span>
+                                <span className="text-[#e9edef]">{r.route}</span>
+                                <span className="font-semibold text-white">{r.count}</span>
                               </li>
                             ))}
                           </ul>
@@ -616,7 +927,7 @@ export function AdminDashboard({
               <Tabs.Panel id="sentiment" className="mt-4 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-4">
                   <div className="text-xs">
-                    <p className="font-semibold">
+                    <p className="font-semibold text-white">
                       Human Provided vs AI Evaluated Sentiment (Separate Columns, Never Overwritten)
                     </p>
                     <p className="text-[var(--cairn-text-muted)]">
@@ -631,6 +942,7 @@ export function AdminDashboard({
                     variant="primary"
                     onPress={() => void handleBatchEvaluate()}
                     isDisabled={batchEvaluating}
+                    className="bg-[#00a884] font-semibold text-[#071015] hover:bg-[#25d366]"
                   >
                     {batchEvaluating
                       ? "Evaluating..."
@@ -639,10 +951,16 @@ export function AdminDashboard({
                 </div>
 
                 {batchNotice && (
-                  <p className="rounded-xl bg-[var(--cairn-accent)]/15 px-4 py-2 text-xs font-medium">
+                  <p className="rounded-xl bg-[var(--cairn-accent)]/15 px-4 py-2 text-xs font-medium text-[#25d366]">
                     {batchNotice}
                   </p>
                 )}
+
+                <SentimentComparisonChart
+                  humanProvided={analytics.sentiment.humanProvided}
+                  aiEvaluated={analytics.sentiment.aiEvaluated}
+                  comparison={analytics.sentiment.comparison}
+                />
 
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                   <SentimentBreakdownCard
@@ -665,9 +983,14 @@ export function AdminDashboard({
               </Tabs.Panel>
 
               <Tabs.Panel id="costs" className="mt-4 space-y-5">
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                  <StageTokenCostChart tokensByStage={analytics.tokensByStage} />
+                  <QueryLatencyCostTrend recentQueries={analytics.recentQueries} />
+                </div>
+
                 {/* Stage breakdown */}
                 <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
-                  <h2 className="text-sm font-semibold">Tokens &amp; Cost by Stage</h2>
+                  <h2 className="text-sm font-semibold text-white">Tokens &amp; Cost by Stage</h2>
                   <div className="mt-3 overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="border-b border-[var(--cairn-border)] text-[var(--cairn-text-muted)]">
@@ -692,14 +1015,14 @@ export function AdminDashboard({
                         ) : (
                           analytics.tokensByStage.map((row) => (
                             <tr key={row.stage}>
-                              <td className="py-2 pr-4 font-medium">{row.stage}</td>
+                              <td className="py-2 pr-4 font-medium text-[#e9edef]">{row.stage}</td>
                               <td className="py-2 pr-4">{row.calls}</td>
                               <td className="py-2 pr-4">{row.inputTokens}</td>
                               <td className="py-2 pr-4">{row.outputTokens}</td>
                               <td className="py-2 pr-4">{row.thoughtsTokens}</td>
-                              <td className="py-2 pr-4 font-semibold">{row.totalTokens}</td>
+                              <td className="py-2 pr-4 font-semibold text-white">{row.totalTokens}</td>
                               <td className="py-2 pr-4">{row.avgLatencyMs} ms</td>
-                              <td className="py-2">{formatUsd(row.estimatedCostUsd)}</td>
+                              <td className="py-2 font-mono">{formatUsd(row.estimatedCostUsd)}</td>
                             </tr>
                           ))
                         )}
@@ -710,7 +1033,9 @@ export function AdminDashboard({
 
                 {/* Per-Query Trace Log */}
                 <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
-                  <h2 className="text-sm font-semibold">Per-Question / Query Traces (Latest 30)</h2>
+                  <h2 className="text-sm font-semibold text-white">
+                    Per-Question / Query Traces (Latest 30)
+                  </h2>
                   <div className="mt-3 overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="border-b border-[var(--cairn-border)] text-[var(--cairn-text-muted)]">
@@ -737,14 +1062,24 @@ export function AdminDashboard({
                               <td className="py-2 pr-4 text-[var(--cairn-text-muted)]">
                                 {new Date(q.createdAt).toLocaleTimeString()}
                               </td>
-                              <td className="py-2 pr-4 font-medium">{q.stage}</td>
+                              <td className="py-2 pr-4 font-medium text-[#e9edef]">{q.stage}</td>
                               <td className="py-2 pr-4">{q.model}</td>
                               <td className="py-2 pr-4">
                                 {q.totalTokens} ({q.inputTokens}/{q.outputTokens})
                               </td>
                               <td className="py-2 pr-4">{q.latencyMs} ms</td>
-                              <td className="py-2 pr-4">{q.status}</td>
-                              <td className="py-2">{formatUsd(q.estimatedCostUsd)}</td>
+                              <td className="py-2 pr-4">
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                                    q.status === "ok"
+                                      ? "bg-emerald-500/15 text-emerald-300"
+                                      : "bg-red-500/15 text-red-300"
+                                  }`}
+                                >
+                                  {q.status}
+                                </span>
+                              </td>
+                              <td className="py-2 font-mono">{formatUsd(q.estimatedCostUsd)}</td>
                             </tr>
                           ))
                         )}
@@ -756,10 +1091,39 @@ export function AdminDashboard({
 
               <Tabs.Panel id="conversations" className="mt-4">
                 <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
-                  <h2 className="text-sm font-semibold">Conversation-Level Analytics</h2>
-                  <p className="mt-0.5 text-xs text-[var(--cairn-text-muted)]">
-                    Redacted conversation titles, categories, separate Human Provided &amp; AI Evaluated sentiment, tokens, and cost
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-sm font-semibold text-white">
+                        Conversation-Level Analytics
+                      </h2>
+                      <p className="mt-0.5 text-xs text-[var(--cairn-text-muted)]">
+                        Click any row to inspect the redacted message transcript &amp; verifier trace
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="search"
+                        value={convSearch}
+                        onChange={(e) => setConvSearch(e.target.value)}
+                        placeholder="Filter redacted titles..."
+                        className="rounded-lg border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-3 py-1.5 text-xs text-[#e9edef] outline-none focus:border-[var(--cairn-accent)]"
+                      />
+                      <select
+                        aria-label="Filter by category"
+                        value={convCategoryFilter}
+                        onChange={(e) => setConvCategoryFilter(e.target.value)}
+                        className="rounded-lg border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] px-2.5 py-1.5 text-xs text-[#e9edef] outline-none focus:border-[var(--cairn-accent)]"
+                      >
+                        <option value="all">All categories</option>
+                        {conversationCategories.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat.replace(/_/g, " ")}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
                   <div className="mt-3 overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="border-b border-[var(--cairn-border)] text-[var(--cairn-text-muted)]">
@@ -770,20 +1134,24 @@ export function AdminDashboard({
                           <th className="py-2 pr-4">Human Provided</th>
                           <th className="py-2 pr-4">AI Evaluated</th>
                           <th className="py-2 pr-4">Tokens</th>
-                          <th className="py-2">Est. Cost</th>
+                          <th className="py-2 pr-4">Est. Cost</th>
+                          <th className="py-2">Inspect</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--cairn-border)]">
-                        {analytics.conversations.length === 0 ? (
+                        {filteredConversations.length === 0 ? (
                           <tr>
-                            <td colSpan={7} className="py-4 text-[var(--cairn-text-muted)]">
-                              No conversations yet.
+                            <td colSpan={8} className="py-4 text-[var(--cairn-text-muted)]">
+                              No matching conversations.
                             </td>
                           </tr>
                         ) : (
-                          analytics.conversations.map((c) => (
-                            <tr key={c.id}>
-                              <td className="max-w-[220px] truncate py-2 pr-4 font-medium">
+                          filteredConversations.map((c) => (
+                            <tr
+                              key={c.id}
+                              className="transition-colors hover:bg-white/5"
+                            >
+                              <td className="max-w-[220px] truncate py-2 pr-4 font-medium text-[#e9edef]">
                                 {c.title}
                               </td>
                               <td className="py-2 pr-4 capitalize">
@@ -803,7 +1171,18 @@ export function AdminDashboard({
                                   : "—"}
                               </td>
                               <td className="py-2 pr-4">{c.totalTokens}</td>
-                              <td className="py-2">{formatUsd(c.estimatedCostUsd)}</td>
+                              <td className="py-2 pr-4 font-mono">
+                                {formatUsd(c.estimatedCostUsd)}
+                              </td>
+                              <td className="py-2">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleInspectConversation(c.id)}
+                                  className="rounded-md bg-[var(--cairn-elevated)] px-2.5 py-1 text-[11px] font-medium text-[#25d366] hover:bg-[#2a3942]"
+                                >
+                                  View Transcript
+                                </button>
+                              </td>
                             </tr>
                           ))
                         )}
@@ -816,7 +1195,7 @@ export function AdminDashboard({
               <Tabs.Panel id="gaps" className="mt-4 space-y-5">
                 {lastGoldenResult && (
                   <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs">
-                    <p className="font-semibold">
+                    <p className="font-semibold text-emerald-300">
                       Addendum approved ({lastGoldenResult.label}) — Golden tests rerun complete
                     </p>
                     <p className="mt-1">
@@ -829,7 +1208,7 @@ export function AdminDashboard({
 
                 {/* KB Audit Conflicts */}
                 <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
-                  <h2 className="text-sm font-semibold">
+                  <h2 className="text-sm font-semibold text-white">
                     KB Audit Conflicts (Dates, Fees, Durations)
                   </h2>
                   <p className="mt-0.5 text-xs text-[var(--cairn-text-muted)]">
@@ -846,14 +1225,14 @@ export function AdminDashboard({
                           key={`${conflict.topic}-${idx}`}
                           className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs"
                         >
-                          <p className="font-semibold">
+                          <p className="font-semibold text-amber-200">
                             [{conflict.topic} · {conflict.kind}] {conflict.description}
                           </p>
                           <ul className="mt-1.5 space-y-1 text-[11px]">
                             {conflict.values.slice(0, 6).map((v, vi) => (
                               <li key={vi}>
                                 <span className="font-semibold uppercase">({v.source})</span>{" "}
-                                <span className="font-medium">{v.value}</span> —{" "}
+                                <span className="font-medium text-white">{v.value}</span> —{" "}
                                 <span className="text-[var(--cairn-text-muted)]">
                                   {v.context}
                                 </span>
@@ -868,7 +1247,7 @@ export function AdminDashboard({
 
                 {/* Grouped Gaps & Admin Approval */}
                 <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
-                  <h2 className="text-sm font-semibold">
+                  <h2 className="text-sm font-semibold text-white">
                     Grouped Unanswered &amp; Thumbs-Down Questions
                   </h2>
                   {!gapDesk || gapDesk.groups.length === 0 ? (
@@ -883,7 +1262,7 @@ export function AdminDashboard({
                           className="rounded-xl border border-[var(--cairn-border)] bg-[var(--cairn-canvas)] p-3 text-xs"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <p className="font-semibold">{group.sampleQuestion}</p>
+                            <p className="font-semibold text-white">{group.sampleQuestion}</p>
                             <span className="rounded-full bg-[var(--cairn-surface)] px-2 py-0.5 text-[10px] font-medium">
                               {group.count}× · {group.sources.join(", ")} · {group.status}
                             </span>
@@ -900,7 +1279,7 @@ export function AdminDashboard({
                                   }))
                                 }
                                 placeholder="Write verified admin answer to publish as addendum..."
-                                className="flex-1 rounded-lg border border-[var(--cairn-border)] bg-[var(--cairn-surface)] px-3 py-1.5 text-xs outline-none focus:border-[var(--cairn-accent)]"
+                                className="flex-1 rounded-lg border border-[var(--cairn-border)] bg-[var(--cairn-surface)] px-3 py-1.5 text-xs text-white outline-none focus:border-[var(--cairn-accent)]"
                               />
                               <Button
                                 size="sm"
@@ -917,7 +1296,7 @@ export function AdminDashboard({
                               </Button>
                             </div>
                           ) : (
-                            <p className="mt-1.5 text-[11px] text-emerald-700 dark:text-emerald-300">
+                            <p className="mt-1.5 text-[11px] text-emerald-300">
                               Approved: {group.approvedAnswer}
                             </p>
                           )}
@@ -930,17 +1309,17 @@ export function AdminDashboard({
                 {/* Approved Addenda */}
                 {gapDesk && gapDesk.addenda.length > 0 && (
                   <section className="rounded-2xl border border-[var(--cairn-border)] bg-[var(--cairn-surface)] p-5">
-                    <h2 className="text-sm font-semibold">Published Admin Addenda</h2>
+                    <h2 className="text-sm font-semibold text-white">Published Admin Addenda</h2>
                     <ul className="mt-3 space-y-2 text-xs">
                       {gapDesk.addenda.map((add) => (
                         <li
                           key={add.id}
                           className="rounded-xl border border-[var(--cairn-border)] p-3"
                         >
-                          <p className="text-[10px] font-semibold uppercase text-[var(--cairn-accent)]">
+                          <p className="text-[10px] font-semibold uppercase text-[#25d366]">
                             {add.label} · [{add.chunkId}]
                           </p>
-                          <p className="mt-0.5 font-medium">{add.question}</p>
+                          <p className="mt-0.5 font-medium text-white">{add.question}</p>
                           <p className="mt-1 text-[var(--cairn-text-muted)]">
                             {add.answer}
                           </p>
@@ -954,6 +1333,113 @@ export function AdminDashboard({
           </>
         ) : null}
       </main>
+
+      {/* Redacted Conversation Drilldown Modal */}
+      <Modal.Backdrop
+        isOpen={Boolean(inspectingId)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setInspectingId(null);
+            setConvDetail(null);
+          }
+        }}
+        isDismissable
+      >
+        <Modal.Container placement="center" size="lg" scroll="inside">
+          <Modal.Dialog className="border border-[#222e35] bg-[#111b21] text-[#e9edef] shadow-2xl">
+            <Modal.Header className="border-b border-[#222e35] pb-3">
+              <div>
+                <Modal.Heading className="text-base font-semibold text-white">
+                  {convDetail?.title ?? "Redacted Transcript Inspector"}
+                </Modal.Heading>
+                <p className="text-[11px] text-[#8696a0]">
+                  Personal identifiers redacted before dashboard rendering
+                </p>
+              </div>
+            </Modal.Header>
+            <Modal.Body className="space-y-3 py-4 text-xs">
+              {convDetailLoading ? (
+                <p className="text-[var(--cairn-text-muted)]">Loading transcript...</p>
+              ) : convDetail ? (
+                <>
+                  <div className="flex flex-wrap gap-2 rounded-xl border border-[#222e35] bg-[#0b141a] p-3">
+                    <span>
+                      Category:{" "}
+                      <strong className="capitalize text-white">
+                        {convDetail.questionCategory.replace(/_/g, " ")}
+                      </strong>
+                    </span>
+                    <span>·</span>
+                    <span>
+                      Human:{" "}
+                      <strong className="capitalize text-white">
+                        {convDetail.userSentiment?.replace("_", " ") ?? "—"}
+                      </strong>
+                    </span>
+                    <span>·</span>
+                    <span>
+                      AI:{" "}
+                      <strong className="capitalize text-[#25d366]">
+                        {convDetail.aiSentiment?.replace("_", " ") ?? "—"}
+                        {convDetail.aiConfidence !== null
+                          ? ` (${Math.round(convDetail.aiConfidence * 100)}%)`
+                          : ""}
+                      </strong>
+                    </span>
+                    {convDetail.aiReason && (
+                      <p className="w-full text-[11px] text-[#a8b6be]">
+                        AI rationale: {convDetail.aiReason}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    {convDetail.messages.map((m) => (
+                      <div
+                        key={m.id}
+                        className={`rounded-xl p-3 ${
+                          m.role === "user"
+                            ? "border border-[#00a884]/30 bg-[#005c4b]/35"
+                            : "border border-[#222e35] bg-[#202c33]"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#8696a0]">
+                          <span className="font-semibold uppercase text-white">
+                            {m.role}
+                          </span>
+                          <span>
+                            {m.routeTaken ? `route: ${m.routeTaken} · ` : ""}
+                            {m.verifierStatus ? `verifier: ${m.verifierStatus} · ` : ""}
+                            {m.totalTokens > 0 ? `${m.totalTokens} tok · ` : ""}
+                            {m.latencyMs ? `${m.latencyMs}ms · ` : ""}
+                            {new Date(m.createdAt).toLocaleTimeString()}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 whitespace-pre-wrap text-xs text-[#e9edef]">
+                          {m.content}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+            </Modal.Body>
+            <Modal.Footer className="border-t border-[#222e35] pt-3">
+              <Button
+                size="sm"
+                variant="secondary"
+                onPress={() => {
+                  setInspectingId(null);
+                  setConvDetail(null);
+                }}
+                className="rounded-full bg-[#202c33] text-[#e9edef] hover:bg-[#2a3942]"
+              >
+                Close
+              </Button>
+            </Modal.Footer>
+          </Modal.Dialog>
+        </Modal.Container>
+      </Modal.Backdrop>
     </div>
   );
 }

@@ -15,9 +15,55 @@ export interface SentimentCounts {
   total: number;
 }
 
+export interface DashboardGuardrails {
+  verifierPassCount: number;
+  verifierFailCount: number;
+  verifierPassRatePct: number | null;
+  cacheHits: number;
+  zeroLlmReplies: number;
+  llmReplies: number;
+  avgLatencyMs: number | null;
+}
+
+export interface DashboardReadiness {
+  llmMode: "google_ai_studio" | "alumnx_relay" | "unconfigured";
+  model: string;
+  mcpConfigured: boolean;
+  dbMode: "postgres" | "memory";
+}
+
+export interface AdminRedactedConversationDetail {
+  id: string;
+  title: string;
+  questionCategory: string;
+  userSentiment: SentimentLabel | null;
+  aiSentiment: SentimentLabel | null;
+  aiConfidence: number | null;
+  aiReason: string | null;
+  updatedAt: string;
+  messages: Array<{
+    id: string;
+    role: string;
+    content: string;
+    routeTaken: string | null;
+    verifierStatus: string | null;
+    verifierNotes: string | null;
+    sourcesCount: number;
+    jobsCount: number;
+    feedbackThumb: string | null;
+    feedbackRating: number | null;
+    feedbackValue: string | null;
+    latencyMs: number | null;
+    totalTokens: number;
+    createdAt: string;
+  }>;
+}
+
 export interface DashboardAnalytics {
   generatedAt: string;
   storageMode: "postgres" | "memory";
+  readiness: DashboardReadiness;
+  guardrails: DashboardGuardrails;
   summary: {
     totalConversations: number;
     totalMessages: number;
@@ -114,6 +160,72 @@ function bumpSentiment(counts: SentimentCounts, s: SentimentLabel | null | undef
     counts[s]++;
     counts.total++;
   }
+}
+
+function detectReadiness(storageMode: "postgres" | "memory"): DashboardReadiness {
+  const env = getEnvReadiness();
+  const rawBase = (process.env.GEMINI_BASE_URL ?? "").toLowerCase();
+  const llmMode: DashboardReadiness["llmMode"] = !env.llmConfigured
+    ? "unconfigured"
+    : rawBase.includes("generativelanguage.googleapis.com")
+      ? "google_ai_studio"
+      : "alumnx_relay";
+  return {
+    llmMode,
+    model: (process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite").trim(),
+    mcpConfigured: env.mcpConfigured,
+    dbMode: storageMode,
+  };
+}
+
+function summarizeReplyMetrics(params: {
+  verifierPassCount: number;
+  verifierFailCount: number;
+  routes: Array<{ route: string; count: number }>;
+  latencies: number[];
+}): DashboardGuardrails {
+  let cacheHits = 0;
+  let zeroLlmReplies = 0;
+  let llmReplies = 0;
+
+  for (const r of params.routes) {
+    if (r.route === "cache") {
+      cacheHits += r.count;
+      zeroLlmReplies += r.count;
+    } else if (
+      r.route === "kb_fallback" ||
+      r.route === "resume_prompt" ||
+      r.route === "resume_advisor" ||
+      r.route === "rejection"
+    ) {
+      zeroLlmReplies += r.count;
+    } else {
+      llmReplies += r.count;
+    }
+  }
+
+  const verifiedTotal = params.verifierPassCount + params.verifierFailCount;
+  const verifierPassRatePct =
+    verifiedTotal > 0
+      ? Math.round((params.verifierPassCount / verifiedTotal) * 100)
+      : null;
+
+  const avgLatencyMs =
+    params.latencies.length > 0
+      ? Math.round(
+          params.latencies.reduce((sum, ms) => sum + ms, 0) / params.latencies.length,
+        )
+      : null;
+
+  return {
+    verifierPassCount: params.verifierPassCount,
+    verifierFailCount: params.verifierFailCount,
+    verifierPassRatePct,
+    cacheHits,
+    zeroLlmReplies,
+    llmReplies,
+    avgLatencyMs,
+  };
 }
 
 async function safeGetRelayUsage(): Promise<RelayUsageResponse | null> {
@@ -268,11 +380,19 @@ export async function getDashboardAnalytics(): Promise<DashboardAnalytics> {
     }
 
     const routeMap = new Map<string, number>();
+    let verifierPassCount = 0;
+    let verifierFailCount = 0;
     for (const m of allMsgs) {
       if (m.role === "assistant" && m.routeTaken) {
         routeMap.set(m.routeTaken, (routeMap.get(m.routeTaken) ?? 0) + 1);
       }
+      if (m.role === "assistant" && m.verifierStatus === "pass") verifierPassCount++;
+      if (m.role === "assistant" && m.verifierStatus === "fail") verifierFailCount++;
     }
+
+    const routeList = Array.from(routeMap.entries())
+      .map(([route, count]) => ({ route, count }))
+      .sort((a, b) => b.count - a.count);
 
     const eventMap = new Map<string, number>();
     for (const ev of store.events) {
@@ -282,6 +402,13 @@ export async function getDashboardAnalytics(): Promise<DashboardAnalytics> {
     return {
       generatedAt: new Date().toISOString(),
       storageMode: "memory",
+      readiness: detectReadiness("memory"),
+      guardrails: summarizeReplyMetrics({
+        verifierPassCount,
+        verifierFailCount,
+        routes: routeList,
+        latencies: traces.map((t) => t.latencyMs),
+      }),
       summary: {
         totalConversations: convs.length,
         totalMessages: allMsgs.length,
@@ -404,7 +531,9 @@ export async function getDashboardAnalytics(): Promise<DashboardAnalytics> {
         COUNT(*) FILTER (WHERE feedback_thumb = 'up')::int AS thumbs_up,
         COUNT(*) FILTER (WHERE feedback_thumb = 'down')::int AS thumbs_down,
         COUNT(*) FILTER (WHERE feedback_rating IS NOT NULL)::int AS rated_count,
-        AVG(feedback_rating)::float8 AS avg_rating
+        AVG(feedback_rating)::float8 AS avg_rating,
+        COUNT(*) FILTER (WHERE role = 'assistant' AND verifier_status = 'pass')::int AS verifier_pass_count,
+        COUNT(*) FILTER (WHERE role = 'assistant' AND verifier_status = 'fail')::int AS verifier_fail_count
       FROM messages
     ` as Promise<Array<Record<string, unknown>>>,
     sql`
@@ -548,9 +677,21 @@ export async function getDashboardAnalytics(): Promise<DashboardAnalytics> {
     eventCountMap.set(String(e.event_type), Number(e.count ?? 0));
   }
 
+  const mappedRoutes = routeRows.map((r) => ({
+    route: String(r.route),
+    count: Number(r.count ?? 0),
+  }));
+
   return {
     generatedAt: new Date().toISOString(),
     storageMode: "postgres",
+    readiness: detectReadiness("postgres"),
+    guardrails: summarizeReplyMetrics({
+      verifierPassCount: Number(msgStats[0]?.verifier_pass_count ?? 0),
+      verifierFailCount: Number(msgStats[0]?.verifier_fail_count ?? 0),
+      routes: mappedRoutes,
+      latencies: traceRows.map((t) => Number(t.latency_ms ?? 0)),
+    }),
     summary: {
       totalConversations: mappedConvs.length,
       totalMessages,
@@ -628,14 +769,120 @@ export async function getDashboardAnalytics(): Promise<DashboardAnalytics> {
         eventType: String(e.event_type),
         count: Number(e.count ?? 0),
       })),
-      routes: routeRows.map((r) => ({
-        route: String(r.route),
-        count: Number(r.count ?? 0),
-      })),
+      routes: mappedRoutes,
       avgMessagesPerConversation:
         mappedConvs.length > 0
           ? Number((totalMessages / mappedConvs.length).toFixed(1))
           : 0,
     },
+  };
+}
+
+export async function getRedactedAdminConversationDetail(
+  conversationId: string,
+): Promise<AdminRedactedConversationDetail | null> {
+  if (!isDatabaseConfigured()) {
+    const store = getMemoryStore();
+    const conv = store.conversations.get(conversationId);
+    if (!conv) return null;
+    const msgs = store.messages.get(conversationId) ?? [];
+    return {
+      id: conv.id,
+      title: redactPersonalData(conv.title).text,
+      questionCategory: conv.questionCategory ?? "other",
+      userSentiment: conv.userSentiment ?? null,
+      aiSentiment: conv.aiSentiment ?? null,
+      aiConfidence: conv.aiSentimentConfidence ?? null,
+      aiReason: conv.aiSentimentReason
+        ? redactPersonalData(conv.aiSentimentReason).text
+        : null,
+      updatedAt: conv.updatedAt,
+      messages: msgs.map((m) => ({
+        id: m.id,
+        role: m.role,
+        content: m.attachment
+          ? `[Attachment: ${m.attachment.name}]`
+          : redactPersonalData(m.content).text,
+        routeTaken: m.routeTaken ?? null,
+        verifierStatus: m.verifierStatus ?? null,
+        verifierNotes: m.verifierNotes
+          ? redactPersonalData(m.verifierNotes).text
+          : null,
+        sourcesCount: Array.isArray(m.sources) ? m.sources.length : 0,
+        jobsCount: Array.isArray(m.jobs) ? m.jobs.length : 0,
+        feedbackThumb: m.feedbackThumb ?? null,
+        feedbackRating: m.feedbackRating ?? null,
+        feedbackValue: m.feedbackValue ?? null,
+        latencyMs: m.latencyMs ?? null,
+        totalTokens: m.tokensUsed?.totalTokens ?? 0,
+        createdAt: m.createdAt,
+      })),
+    };
+  }
+
+  const sql = getSql();
+  const convRows = (await sql`
+    SELECT id, title, COALESCE(question_category, 'other') AS question_category, user_sentiment, ai_sentiment, ai_sentiment_confidence, ai_sentiment_reason, updated_at
+    FROM conversations
+    WHERE id = ${conversationId}
+    LIMIT 1
+  `) as Array<Record<string, unknown>>;
+  const conv = convRows[0];
+  if (!conv) return null;
+
+  const msgRows = (await sql`
+    SELECT id, role, content, route_taken, verifier_status, verifier_notes, sources_json, jobs_json, attachment_json, feedback_thumb, feedback_rating, feedback_value, latency_ms, tokens_json, created_at
+    FROM messages
+    WHERE conversation_id = ${conversationId}
+    ORDER BY created_at ASC
+  `) as Array<Record<string, unknown>>;
+
+  return {
+    id: String(conv.id),
+    title: redactPersonalData(String(conv.title ?? "Conversation")).text,
+    questionCategory: String(conv.question_category ?? "other"),
+    userSentiment: (conv.user_sentiment as SentimentLabel | null) ?? null,
+    aiSentiment: (conv.ai_sentiment as SentimentLabel | null) ?? null,
+    aiConfidence:
+      conv.ai_sentiment_confidence !== null &&
+      conv.ai_sentiment_confidence !== undefined
+        ? Number(conv.ai_sentiment_confidence)
+        : null,
+    aiReason: conv.ai_sentiment_reason
+      ? redactPersonalData(String(conv.ai_sentiment_reason)).text
+      : null,
+    updatedAt: new Date(String(conv.updated_at)).toISOString(),
+    messages: msgRows.map((m) => {
+      const attachment = m.attachment_json as { name?: string } | null;
+      const tokens = m.tokens_json as { totalTokens?: number } | null;
+      const sources = Array.isArray(m.sources_json) ? m.sources_json : [];
+      const jobs = Array.isArray(m.jobs_json) ? m.jobs_json : [];
+      return {
+        id: String(m.id),
+        role: String(m.role),
+        content: attachment?.name
+          ? `[Attachment: ${attachment.name}]`
+          : redactPersonalData(String(m.content ?? "")).text,
+        routeTaken: m.route_taken ? String(m.route_taken) : null,
+        verifierStatus: m.verifier_status ? String(m.verifier_status) : null,
+        verifierNotes: m.verifier_notes
+          ? redactPersonalData(String(m.verifier_notes)).text
+          : null,
+        sourcesCount: sources.length,
+        jobsCount: jobs.length,
+        feedbackThumb: m.feedback_thumb ? String(m.feedback_thumb) : null,
+        feedbackRating:
+          m.feedback_rating !== null && m.feedback_rating !== undefined
+            ? Number(m.feedback_rating)
+            : null,
+        feedbackValue: m.feedback_value ? String(m.feedback_value) : null,
+        latencyMs:
+          m.latency_ms !== null && m.latency_ms !== undefined
+            ? Number(m.latency_ms)
+            : null,
+        totalTokens: Number(tokens?.totalTokens ?? 0),
+        createdAt: new Date(String(m.created_at)).toISOString(),
+      };
+    }),
   };
 }

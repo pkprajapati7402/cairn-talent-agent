@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { GenerateContentResponse } from "@google/genai";
 import nextConfig from "../../../next.config";
 import { GET as getAdminAnalytics } from "@/app/api/admin/analytics/route";
+import { GET as getAdminConversationDetail } from "@/app/api/admin/conversations/[id]/route";
 import { GET as getAdminGaps } from "@/app/api/admin/gaps/route";
 import { POST as approveAdminGap } from "@/app/api/admin/gaps/approve/route";
+import { POST as postAdminMcpCheck } from "@/app/api/admin/mcp-check/route";
 import { POST as postAdminEvaluate } from "@/app/api/admin/sentiment/evaluate/route";
 import { POST as postChat } from "@/app/api/chat/route";
 import { GET as getConversationById } from "@/app/api/conversations/[id]/route";
@@ -189,6 +191,40 @@ describe("Phase 6: Security headers, session isolation, same-origin, admin auth,
         )
       ).status,
     ).toBe(401);
+    expect(
+      (
+        await getAdminConversationDetail(
+          makeReq(
+            "http://localhost:3000/api/admin/conversations/00000000-0000-4000-8000-000000000001",
+          ),
+          {
+            params: Promise.resolve({
+              id: "00000000-0000-4000-8000-000000000001",
+            }),
+          },
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await postAdminMcpCheck(
+          makeReq("http://localhost:3000/api/admin/mcp-check", {
+            method: "POST",
+            headers: { origin: "http://localhost:3000" },
+          }),
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await postAdminMcpCheck(
+          makeReq("http://localhost:3000/api/admin/mcp-check", {
+            method: "POST",
+            headers: { origin: "https://evil.attacker.example" },
+          }),
+        )
+      ).status,
+    ).toBe(403);
   });
 });
 
