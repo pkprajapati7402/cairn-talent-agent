@@ -131,6 +131,9 @@ export function buildArgumentsFromSchema(
       propKeys[0] ??
       "keyword";
     args[targetKey] = keywordVal;
+    if (propKeys.includes("topN")) {
+      args.topN = 15;
+    }
     return args;
   }
 
@@ -162,6 +165,9 @@ export function buildArgumentsFromSchema(
       if (skillsKey && values.skills && skillsKey !== textKey) {
         args[skillsKey] = values.skills;
       }
+    }
+    if (propKeys.includes("topN")) {
+      args.topN = 15;
     }
     return args;
   }
@@ -235,6 +241,94 @@ function coerceJobObject(
   };
 }
 
+function parseAlumnxMarkdownBlock(block: string): Record<string, unknown> | null {
+  const lines = block.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (lines.length === 0) return null;
+
+  const firstLine = lines[0] ?? "";
+  const urlMatch = block.match(/https?:\/\/[^\s)]+/);
+  const looksLikeJobEntry =
+    Boolean(urlMatch) ||
+    /^\d+\.\s+/.test(firstLine) ||
+    (/\*\*[^*]+\*\*/.test(firstLine) && /engineer|developer|scientist|intern|analyst|architect/i.test(block));
+  if (!looksLikeJobEntry) {
+    return null;
+  }
+
+  const headerWithoutIndex = firstLine.replace(/^\d+\.\s*/, "").trim();
+  let title = headerWithoutIndex.replace(/\*\*/g, "").trim();
+  let company: string | undefined;
+
+  const boldAtCompanyMatch = headerWithoutIndex.match(/^\*\*(.+?)\*\*\s+at\s+(.+)$/i);
+  if (boldAtCompanyMatch?.[1] && boldAtCompanyMatch[2]) {
+    title = boldAtCompanyMatch[1].trim();
+    company = boldAtCompanyMatch[2].trim();
+  } else {
+    const plainAtCompanyMatch = headerWithoutIndex.replace(/\*\*/g, "").match(/^(.+?)\s+at\s+([^|]+)$/i);
+    if (plainAtCompanyMatch?.[1] && plainAtCompanyMatch[2]) {
+      title = plainAtCompanyMatch[1].trim();
+      company = plainAtCompanyMatch[2].trim();
+    }
+  }
+
+  let location: string | undefined;
+  let mode: string | undefined;
+  let skills: string[] | undefined;
+
+  for (const line of lines.slice(1)) {
+    if (/^Apply:/i.test(line)) continue;
+    const segments = line.split("|").map((seg) => seg.trim()).filter(Boolean);
+    const locationParts: string[] = [];
+
+    for (const seg of segments) {
+      const modeMatch = seg.match(/^Mode:\s*(.+)$/i);
+      if (modeMatch?.[1]) {
+        mode = modeMatch[1].trim();
+        continue;
+      }
+      const locMatch = seg.match(/^Location:\s*(.+)$/i);
+      if (locMatch?.[1]) {
+        locationParts.push(locMatch[1].trim());
+        continue;
+      }
+      const skillsMatch = seg.match(/^Skills:\s*(.+)$/i);
+      if (skillsMatch?.[1]) {
+        skills = skillsMatch[1]
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        continue;
+      }
+      // Subsequent unprefixed pipe segments before Experience:/Skills: are multi-location continuations (e.g. "| Chennai, India | Mumbai, India")
+      if (!/^(Experience|Mode|Skills|Apply):/i.test(seg) && locationParts.length > 0) {
+        if (!locationParts.includes(seg) && seg !== "India") {
+          locationParts.push(seg);
+        } else if (seg === "India" && !locationParts[0]?.includes("India")) {
+          locationParts.push(seg);
+        }
+      }
+    }
+
+    if (locationParts.length > 0) {
+      location = locationParts.join(" · ");
+    }
+  }
+
+  const jobUrl = urlMatch ? urlMatch[0] : "https://alumnx.com/jobs";
+  const idMatch = jobUrl.match(/\/jobs\/([a-z0-9_-]+)/i);
+
+  return {
+    id: idMatch?.[1],
+    title: title.slice(0, 120),
+    company,
+    location,
+    job_type: mode,
+    skills,
+    description: lines.slice(1).join(" | "),
+    url: jobUrl,
+  };
+}
+
 export function normalizeMcpToolOutput(
   result: {
     content?: Array<{ type: string; text?: string }>;
@@ -278,20 +372,15 @@ export function normalizeMcpToolOutput(
         const parsed = JSON.parse(part.text) as unknown;
         collectFromValue(parsed);
       } catch {
-        // Fallback: parse simple line-separated job entries if server returned plain text
-        const lines = part.text
+        // Parse Alumnx MCP markdown blocks (e.g. "1. **Title** at Company\n   Mode: ... | Location: ... | Skills: ...\n   Apply: https://...")
+        const blocks = part.text
           .split(/\r?\n\r?\n/)
           .map((block) => block.trim())
           .filter(Boolean);
-        for (const block of lines) {
-          const urlMatch = block.match(/https?:\/\/[^\s)]+/);
-          const firstLine = block.split(/\r?\n/)[0] ?? "";
-          if (firstLine && (urlMatch || /engineer|developer|scientist|intern|analyst/i.test(block))) {
-            candidates.push({
-              title: firstLine.replace(/^[-*\d.)\s]+/, "").slice(0, 100),
-              description: block,
-              url: urlMatch ? urlMatch[0] : "https://alumnx.com/jobs",
-            });
+        for (const block of blocks) {
+          const parsedBlock = parseAlumnxMarkdownBlock(block);
+          if (parsedBlock) {
+            candidates.push(parsedBlock);
           }
         }
       }

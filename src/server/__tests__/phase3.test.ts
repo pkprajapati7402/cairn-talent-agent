@@ -13,6 +13,7 @@ import {
   filterAllowedDiscoveredTools,
   ForbiddenMcpToolError,
   McpUnavailableError,
+  normalizeMcpToolOutput,
   type McpSessionLike,
 } from "@/server/jobs/mcpClient";
 import { rankJobsForProfile, scoreJobForProfile } from "@/server/jobs/scoring";
@@ -253,6 +254,43 @@ describe("Phase 3: MCP client runtime discovery and post_job rejection", () => {
         },
       }),
     ).rejects.toBeInstanceOf(McpUnavailableError);
+  });
+
+  it("parses real Alumnx MCP markdown blocks cleanly into structured jobs", () => {
+    const resumeMarkdown = [
+      "Here are jobs matching your resume's skills and experience:",
+      "",
+      "1. **Founding Backend Engineer** at Cnvrted",
+      "   Experience: 3+ yrs | Location: Bangalore, India | Skills: Postgres, Vector Search, LLM Pipelines, Rag, MCP",
+      "   Apply: https://alumnx.com/jobs/fc6984e5",
+      "",
+      "2. **Forward Deployed Engineer - AI**",
+      "   Mode: hybrid | Location: Bengaluru, India | Chennai, India | India | Experience: 3-7 yrs",
+      "   Apply: https://alumnx.com/jobs/c9d276a8",
+    ].join("\n");
+
+    const parsed = normalizeMcpToolOutput(
+      { content: [{ type: "text", text: resumeMarkdown }] },
+      "search_jobs_by_resume",
+    );
+
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]).toMatchObject({
+      id: "fc6984e5",
+      title: "Founding Backend Engineer",
+      company: "Cnvrted",
+      location: "Bangalore, India",
+      skills: ["Postgres", "Vector Search", "LLM Pipelines", "Rag", "MCP"],
+      url: "https://alumnx.com/jobs/fc6984e5",
+    });
+    expect(parsed[1]).toMatchObject({
+      id: "c9d276a8",
+      title: "Forward Deployed Engineer - AI",
+      company: "Alumnx Partner",
+      location: "Bengaluru, India · Chennai, India",
+      jobType: "hybrid",
+      url: "https://alumnx.com/jobs/c9d276a8",
+    });
   });
 });
 
