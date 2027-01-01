@@ -376,6 +376,10 @@ export async function runChatTurn(input: ChatTurnInput): Promise<ChatTurnResult>
         savedProfile.profile,
         recentMatchedJobs,
       );
+      const adviceHits = await hybridSearchKb(
+        "interview preparation FDE role project evaluation trade-offs",
+        { topK: 2, useEmbeddings: false },
+      );
       const assistantMessage = await appendChatMessage({
         conversationId: input.conversationId,
         sessionId: input.sessionId,
@@ -383,7 +387,7 @@ export async function runChatTurn(input: ChatTurnInput): Promise<ChatTurnResult>
         content: advisorReply,
         status: "answered",
         routeTaken: "resume_advisor",
-        sources: retrievedHits.slice(0, 1).map((h) => ({
+        sources: adviceHits.map((h) => ({
           chunkId: h.chunk.id,
           section: h.chunk.section,
           title: h.chunk.title,

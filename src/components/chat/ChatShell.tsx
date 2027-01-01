@@ -635,6 +635,9 @@ export function ChatShell() {
                     <button
                       type="button"
                       onClick={() => {
+                        if (activeId && activeId !== conv.id && messages.length >= 2) {
+                          finishConversation(activeId);
+                        }
                         setActiveId(conv.id);
                         setMobilePane("chat");
                       }}
